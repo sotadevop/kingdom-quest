@@ -918,7 +918,7 @@ public final class Fealty {
 					g.discard();
 					continue;
 				}
-				if (g.guardArmor() != Math.max(1, Math.min(3, lvl)) || io.github.sotadevop.kingdomquest.npc.Folk.roleOf(
+				if (g.guardArmor() != Math.max(1, Math.min(4, lvl)) || io.github.sotadevop.kingdomquest.npc.Folk.roleOf(
 						g.getCustomName() == null ? "" : g.getCustomName().getString()) == null) {
 					g.dressGuard(v.liege().style(), lvl, false, v.liege().color(), "Village Guard");
 				}

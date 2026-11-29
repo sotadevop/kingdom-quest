@@ -176,7 +176,10 @@ public final class Progression {
 					new Step(BARRACKS, "barracks_2", 2, "kingdomquest.addon.barracks_2", 9, adv("adventure/voluntary_exile"), "kingdomquest.req.raid_captain",
 							List.of(item(Items.STONE_BRICKS, 64), item(Items.IRON_INGOT, 16), item(Items.SHIELD, 4))),
 					new Step(BARRACKS, "barracks_3", 3, "kingdomquest.addon.barracks_3", 10, adv("adventure/hero_of_the_village"), "kingdomquest.req.hero",
-							List.of(item(Items.STONE_BRICKS, 96), item(Items.IRON_BLOCK, 4), tag(ItemTags.LOGS, "logs", 32)))),
+							List.of(item(Items.STONE_BRICKS, 96), item(Items.IRON_BLOCK, 4), tag(ItemTags.LOGS, "logs", 32))),
+					// the garrison in diamond (user, 2026-11-29: a 4th barracks level)
+					new Step(BARRACKS, "barracks_4", 4, "kingdomquest.addon.barracks_4", 11, adv("story/shiny_gear"), "kingdomquest.req.diamond_armor",
+							List.of(item(Items.DIAMOND, 24), item(Items.STONE_BRICKS, 64), item(Items.ANVIL, 1)))),
 			STABLES, List.of(
 					new Step(STABLES, "stables_1", 1, "kingdomquest.addon.stables_1", 5, adv("husbandry/tame_an_animal"), "kingdomquest.req.tame",
 							List.of(tag(ItemTags.LOGS, "logs", 48), item(Items.HAY_BLOCK, 6), item(Items.LEAD, 2))),

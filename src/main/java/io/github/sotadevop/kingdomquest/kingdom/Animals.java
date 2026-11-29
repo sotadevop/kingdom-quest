@@ -185,10 +185,9 @@ final class Animals {
 			}
 			// the horse's armour grows with the barracks: leather in the kingdom colour, then iron, then diamond (user,
 			// 2026-11-26: real horse armour, the colour only on leather)
-			int barracks = Math.max(1, Math.min(3, s.level(Progression.BARRACKS)));
+			int barracks = Math.max(1, Math.min(4, s.level(Progression.BARRACKS)));
 			int rgb = net.minecraft.world.item.DyeColor.byId(s.color()).getTextureDiffuseColor() & 0xFFFFFF;
-			horse.setItemSlot(EquipmentSlot.BODY, barracks == 1 ? KingdomNpc.dyed(Items.LEATHER_HORSE_ARMOR, rgb)
-					: new ItemStack(barracks == 2 ? Items.IRON_HORSE_ARMOR : Items.DIAMOND_HORSE_ARMOR));
+			horse.setItemSlot(EquipmentSlot.BODY, horseArmor(barracks, rgb));
 			KingdomNpc knight = People.visitor(level, s, "knight", p);
 			if (knight == null) {
 				horse.discard();
@@ -209,7 +208,7 @@ final class Animals {
 				e.discard(); // a knight without his horse goes back to the barracks
 				continue;
 			}
-			int bl = Math.max(1, Math.min(3, s.level(Progression.BARRACKS)));
+			int bl = Math.max(1, Math.min(4, s.level(Progression.BARRACKS)));
 			net.minecraft.world.item.component.DyedItemColor kd = e instanceof KingdomNpc kk
 					? kk.getItemBySlot(EquipmentSlot.HEAD).get(net.minecraft.core.component.DataComponents.DYED_COLOR) : null;
 			int kingdomRgb = net.minecraft.world.item.DyeColor.byId(s.color()).getTextureDiffuseColor() & 0xFFFFFF;
@@ -220,8 +219,7 @@ final class Animals {
 				k.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(bl >= 3 ? Items.DIAMOND_SPEAR : Items.IRON_SPEAR));
 				k.setItemSlot(EquipmentSlot.OFFHAND, k.shield(s.color()));
 				int rgb = net.minecraft.world.item.DyeColor.byId(s.color()).getTextureDiffuseColor() & 0xFFFFFF;
-				horse.setItemSlot(EquipmentSlot.BODY, bl == 1 ? KingdomNpc.dyed(Items.LEATHER_HORSE_ARMOR, rgb)
-						: new ItemStack(bl == 2 ? Items.IRON_HORSE_ARMOR : Items.DIAMOND_HORSE_ARMOR));
+				horse.setItemSlot(EquipmentSlot.BODY, horseArmor(bl, rgb));
 			}
 			int lane = i % 2 == 0 ? -2 : 2;
 			BlockPos a = floorOr(level, at(s, Layout.gateX() + lane, gz - 12 - (i / 2) * 6), gateEnd);
@@ -373,5 +371,15 @@ final class Animals {
 		server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
 				"summon minecraft:horse " + p.getX() + " " + p.getY() + " " + p.getZ() + " " + nbt);
 		player.sendSystemMessage(Component.translatable("kingdomquest.animal.horse_bought", s.name()));
+	}
+
+	/** A knight's horse armour by barracks level: leather in the kingdom colour, copper, iron, diamond. */
+	static ItemStack horseArmor(int barracks, int rgb) {
+		return switch (barracks) {
+			case 1 -> KingdomNpc.dyed(Items.LEATHER_HORSE_ARMOR, rgb);
+			case 2 -> new ItemStack(Items.COPPER_HORSE_ARMOR);
+			case 3 -> new ItemStack(Items.IRON_HORSE_ARMOR);
+			default -> new ItemStack(Items.DIAMOND_HORSE_ARMOR);
+		};
 	}
 }

@@ -185,14 +185,14 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 	 */
 	public void guardGear(int barracks, boolean archer, int color, int seed) {
 		int rgb = net.minecraft.world.item.DyeColor.byId(color).getTextureDiffuseColor() & 0xFFFFFF;
-		int lvl = Math.max(1, Math.min(3, barracks));
+		int lvl = Math.max(1, Math.min(4, barracks));
 		this.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, dyed(Items.LEATHER_HELMET, rgb));
 		this.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, lvl == 1 ? dyed(Items.LEATHER_CHESTPLATE, rgb)
-				: new ItemStack(lvl == 2 ? Items.CHAINMAIL_CHESTPLATE : Items.IRON_CHESTPLATE));
+				: new ItemStack(lvl == 2 ? Items.CHAINMAIL_CHESTPLATE : lvl == 3 ? Items.IRON_CHESTPLATE : Items.DIAMOND_CHESTPLATE));
 		this.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, lvl == 1 ? dyed(Items.LEATHER_LEGGINGS, rgb)
-				: new ItemStack(lvl == 2 ? Items.CHAINMAIL_LEGGINGS : Items.IRON_LEGGINGS));
+				: new ItemStack(lvl == 2 ? Items.CHAINMAIL_LEGGINGS : lvl == 3 ? Items.IRON_LEGGINGS : Items.DIAMOND_LEGGINGS));
 		this.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, lvl == 1 ? dyed(Items.LEATHER_BOOTS, rgb)
-				: new ItemStack(lvl == 2 ? Items.CHAINMAIL_BOOTS : Items.IRON_BOOTS));
+				: new ItemStack(lvl == 2 ? Items.CHAINMAIL_BOOTS : lvl == 3 ? Items.IRON_BOOTS : Items.DIAMOND_BOOTS));
 		int kind = Math.floorMod(seed, 10); // 0-4 spear and shield, 5-7 sword and shield, 8-9 spear only
 		boolean spear = kind <= 4 || kind >= 8;
 		boolean shield = kind <= 7;
@@ -226,10 +226,11 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 		this.setCustomName(net.minecraft.network.chat.Component.literal(Folk.label(name, role)));
 	}
 
-	/** The armour level a guard wears now (1 leather, 2 chainmail, 3 iron), from his chestplate. */
+	/** The armour level a guard wears now (1 leather, 2 chainmail, 3 iron, 4 diamond), from his chestplate. */
 	public int guardArmor() {
 		ItemStack chest = this.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
-		return chest.is(Items.IRON_CHESTPLATE) ? 3 : chest.is(Items.CHAINMAIL_CHESTPLATE) ? 2 : chest.is(Items.LEATHER_CHESTPLATE) ? 1 : 0;
+		return chest.is(Items.DIAMOND_CHESTPLATE) ? 4 : chest.is(Items.IRON_CHESTPLATE) ? 3 : chest.is(Items.CHAINMAIL_CHESTPLATE) ? 2
+				: chest.is(Items.LEATHER_CHESTPLATE) ? 1 : 0;
 	}
 
 	public static ItemStack dyed(net.minecraft.world.item.Item item, int rgb) {

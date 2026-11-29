@@ -189,7 +189,7 @@ final class Defense {
 			}
 			// old guards (and those of a barracks that was upgraded) get the kingdom's look: coloured leather helmet,
 			// armour of the barracks level, a name of the region
-			int armor = Math.max(1, Math.min(3, lvl));
+			int armor = Math.max(1, Math.min(4, lvl));
 			boolean archer = npc.getMainHandItem().is(net.minecraft.world.item.Items.BOW);
 			String label = npc.getCustomName() == null ? "" : npc.getCustomName().getString();
 			net.minecraft.world.item.ItemStack helmet = npc.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD);
