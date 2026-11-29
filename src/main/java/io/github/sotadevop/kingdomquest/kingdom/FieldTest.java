@@ -273,6 +273,7 @@ public final class FieldTest {
 		s = countryRoad(server, level, s);
 		boolean lordChanged = false;
 		List<BlockPos> plotMarks = null; // what the lord built in his own plot: it must outlive every later job
+		plotGoneBy = null;
 		Set<String> skipped = new HashSet<>();
 		int guard = 0;
 		while (guard++ < 400) {
@@ -309,6 +310,7 @@ public final class FieldTest {
 				if (LordPlot.TRACK.equals(track) && step.level() == 1) {
 					plotMarks = plotMark(level, s);
 				}
+				plotWatch(level, plotMarks, track + "_" + step.level());
 				blame(level, s, track + "_" + step.level(), destroyedBefore, problems);
 				watchDoors(level, s, track + "_" + step.level());
 			}
@@ -333,6 +335,7 @@ public final class FieldTest {
 				break;
 			}
 			blame(level, s, main.building(), destroyedBefore, problems);
+			plotWatch(level, plotMarks, main.building());
 			watchDoors(level, s, main.building());
 			check(level, s, base, main.building(), (System.nanoTime() - t2) / 1_000_000, problems, dir, sc.name(), destroyedBefore);
 			KingdomQuest.LOG.info("Field test {}: {} built and checked", sc.name(), main.building());
@@ -581,6 +584,21 @@ public final class FieldTest {
 		return out;
 	}
 
+	/** The first job after which one of the lord's blocks was gone. */
+	private static String plotGoneBy;
+
+	private static void plotWatch(ServerLevel level, List<BlockPos> marks, String job) {
+		if (marks == null || plotGoneBy != null) {
+			return;
+		}
+		for (BlockPos m : marks) {
+			if (!level.getBlockState(m).is(Blocks.DIRT) || !level.getBlockState(m.above()).is(Blocks.OAK_PLANKS)) {
+				plotGoneBy = job;
+				return;
+			}
+		}
+	}
+
 	private static void plotCheck(ServerLevel level, Settlement s, List<BlockPos> marks, List<String> problems) {
 		if (marks == null) {
 			REPORT.append("Lord's plot: never built.\n\n");
@@ -600,7 +618,7 @@ public final class FieldTest {
 		REPORT.append("Lord's plot: level ").append(s.level(LordPlot.TRACK)).append(", ").append(marks.size() - gone).append(" of ")
 				.append(marks.size()).append(" of his blocks still there after every later job.\n\n");
 		if (gone > 0) {
-			problems.add("lord's plot: " + gone + " of his " + marks.size() + " blocks were removed by later work" + what);
+			problems.add("lord's plot: " + gone + " of his " + marks.size() + " blocks were removed by later work (first gone after " + plotGoneBy + ")" + what);
 		}
 	}
 
