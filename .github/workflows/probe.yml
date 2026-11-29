@@ -27,13 +27,15 @@ jobs:
       - name: javap
         run: |
           mkdir -p out
-          jars=$(find ~/.gradle/caches .gradle -name "*.jar" 2>/dev/null | grep -i "minecraft" | grep -v sources | sort -u)
+          jars=$(find ~/.gradle/caches .gradle -name "*.jar" 2>/dev/null | grep -iE "minecraft|fabric" | grep -v sources | sort -u)
           echo "$jars" > out/jars.txt
           cp=$(echo "$jars" | tr '\n' ':')
           while read -r cls; do
             [ -z "$cls" ] && continue
             javap -protected -classpath "$cp" "$cls" > "out/${cls//[\/\$]/_}.txt" 2>&1 || true
           done < .github/probe.txt
+          # the classes of the Fabric API rendering modules (to find event names)
+          for j in $(echo "$jars" | grep -iE "fabric-rendering|fabric-api-base|fabric-renderer"); do unzip -Z1 "$j" | grep '\.class$'; done | sort -u > out/fabric_rendering_classes.txt || true
           # .github/probe-find.txt: words to look for; lists the classes whose bytecode contains each
           if [ -f .github/probe-find.txt ]; then
             mkdir -p cls

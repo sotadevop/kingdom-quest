@@ -1,3 +1,2 @@
-iron_spear
-copper_horse_armor
-copper_chestplate
+getBlockModel
+collectParts

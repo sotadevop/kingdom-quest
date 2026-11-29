@@ -22,25 +22,14 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /**
- * While a sealed charter is held and aimed at the top of a block, draws the future kingdom on the land (user,
- * 2026-11-26: a more professional preview), with clean lines of coloured dust that follow the ground:
- * <ul>
- * <li>the first camp's plot (white), where the land is cleared at once;</li>
- * <li>the castle's wall line in the kingdom's colour and the outer edge of its moat (pale), so one sees how big it gets;</li>
- * <li>the gate (gold arrow pointing out) and the main street from the heart to it;</li>
- * <li>the heart (a rising column).</li>
- * </ul>
- * The action bar sums it up: name, region style, gate side and what the ground is like. Red smoke where it can't go.
+ * While a sealed charter is held and aimed at the top of a block, works out the future kingdom on this spot (wall line
+ * and moat edge on the real ground, gate side, region style) and hands it to {@link CharterHologram}, which draws the
+ * ghost of the first camp, the glowing wall line and the table model of the finished castle. The action bar sums it up:
+ * name, region style, gate side and what the ground is like. A red ring where it can't go.
  */
 public final class PlacementPreview {
-	private static final int WHITE = 0xF2F2F2;
-	private static final int GOLD = 0xFFC83C;
-	private static final int PALE = 0x9FC6E8;
 	private static final int RED = 0xE03C3C;
-	/** At most this many dots per drawing (every 3 ticks): enough for unbroken lines, light on the client. */
-	private static final int BUDGET = 700;
 	private static int ticks;
-	private static int drawn;
 
 	private PlacementPreview() {
 	}
@@ -58,8 +47,8 @@ public final class PlacementPreview {
 			return;
 		}
 		BlockPos heart = hit.getBlockPos().above();
-		drawn = 0;
 		if (!SiteWork.isGround(mc.level.getBlockState(hit.getBlockPos()))) {
+			CharterHologram.hide();
 			// not natural ground (a tree, a building, water): a red ring at the spot and why
 			ring(mc, heart, 1.5, new DustParticleOptions(RED, 1.4f));
 			if (ticks % 12 == 0) {
@@ -77,114 +66,85 @@ public final class PlacementPreview {
 		Rotation rotation = data.gate() < 0 ? GateSite.best(mc.level, heart, facing) : Rotation.values()[Math.min(data.gate(), 3)];
 		boolean round = data.shape() == 1;
 		int color = DyeColor.byId(data.color()).getTextureDiffuseColor() & 0xFFFFFF;
-		DustParticleOptions wallDust = new DustParticleOptions(color, 1.6f);
-		DustParticleOptions moatDust = new DustParticleOptions(PALE, 1.0f);
-		DustParticleOptions campDust = new DustParticleOptions(WHITE, 1.1f);
-		DustParticleOptions gateDust = new DustParticleOptions(GOLD, 1.8f);
+		String style = Style.forBiome(mc.level.getBiome(heart).getRegisteredName());
 		int moat = Layout.moat();
-		int phase = ticks / 3 % 2;
-		// the camp's plot
-		Template t = Template.get("temperate/tent_3");
-		if (t != null) {
-			for (int x = 0; x < t.sizeX; x++) {
-				for (int z = 0; z < t.sizeZ; z++) {
-					if (x == 0 || z == 0 || x == t.sizeX - 1 || z == t.sizeZ - 1) {
-						BlockPos rel = Template.rotate(new BlockPos(x - t.heart.getX(), 0, z - t.heart.getZ()), rotation);
-						dot(mc, heart.getX() + rel.getX(), heart.getZ() + rel.getZ(), heart.getY(), campDust);
-					}
-				}
-			}
-		}
-		// the wall line and the moat's outer edge, every other block (alternating, so the line looks whole)
-		int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
-		boolean wet = false;
+		// the wall line and the moat's outer edge, one point per block, on the ground (base frame: x0, x1, z0, z1)
+		java.util.List<double[]> ring = new java.util.ArrayList<>();
+		java.util.List<double[]> edge = new java.util.ArrayList<>();
 		int[] w = Layout.wall(round);
 		if (round) {
 			int[] e = Layout.ellipse();
 			int steps = (int) (Math.PI * (e[2] + e[3]));
-			for (int i = phase; i < steps; i += 2) {
+			for (int i = 0; i <= steps; i++) {
 				double a = 2 * Math.PI * i / steps;
-				int[] h = traced(mc, heart, rotation, e[0] + e[2] * Math.cos(a), e[1] + e[3] * Math.sin(a), wallDust);
-				dotBase(mc, heart, rotation, e[0] + (e[2] + moat) * Math.cos(a), e[1] + (e[3] + moat) * Math.sin(a), moatDust);
-				if (h != null) {
-					lo = Math.min(lo, h[0]);
-					hi = Math.max(hi, h[0]);
-					wet |= h[1] == 1;
-				}
+				ring.add(new double[] {e[0] + e[2] * Math.cos(a), e[1] + e[3] * Math.sin(a)});
+				edge.add(new double[] {e[0] + (e[2] + moat) * Math.cos(a), e[1] + (e[3] + moat) * Math.sin(a)});
 			}
 		} else {
-			for (int[] side : new int[][] {{w[0], w[2], w[1], w[2]}, {w[1], w[2], w[1], w[3]}, {w[1], w[3], w[0], w[3]}, {w[0], w[3], w[0], w[2]}}) {
-				int len = Math.max(Math.abs(side[2] - side[0]), Math.abs(side[3] - side[1]));
-				for (int i = phase; i <= len; i += 2) {
-					double f = len == 0 ? 0 : (double) i / len;
-					double bx = side[0] + (side[2] - side[0]) * f, bz = side[1] + (side[3] - side[1]) * f;
-					int[] h = traced(mc, heart, rotation, bx, bz, wallDust);
-					// outward from the ring: away from its middle
-					double ox = bx < (w[0] + w[1]) / 2.0 ? -moat : bx > (w[0] + w[1]) / 2.0 ? moat : 0;
-					double oz = bz < (w[2] + w[3]) / 2.0 ? -moat : bz > (w[2] + w[3]) / 2.0 ? moat : 0;
-					dotBase(mc, heart, rotation, bx + (side[0] == side[2] ? ox : 0), bz + (side[1] == side[3] ? oz : 0), moatDust);
-					if (h != null) {
-						lo = Math.min(lo, h[0]);
-						hi = Math.max(hi, h[0]);
-						wet |= h[1] == 1;
-					}
+			int[][] corners = {{w[0], w[2]}, {w[1], w[2]}, {w[1], w[3]}, {w[0], w[3]}, {w[0], w[2]}};
+			int[][] out = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}};
+			for (int c = 0; c < 4; c++) {
+				int len = Math.max(Math.abs(corners[c + 1][0] - corners[c][0]), Math.abs(corners[c + 1][1] - corners[c][1]));
+				for (int i = 0; i < len; i++) {
+					double f = (double) i / len;
+					double bx = corners[c][0] + (corners[c + 1][0] - corners[c][0]) * f, bz = corners[c][1] + (corners[c + 1][1] - corners[c][1]) * f;
+					double ox = out[c][0] + (out[c + 1][0] - out[c][0]) * f, oz = out[c][1] + (out[c + 1][1] - out[c][1]) * f;
+					ring.add(new double[] {bx, bz});
+					edge.add(new double[] {bx + Math.signum(ox) * moat, bz + Math.signum(oz) * moat});
 				}
 			}
+			ring.add(new double[] {w[0], w[2]});
+			edge.add(new double[] {w[0] - moat, w[2] - moat});
 		}
-		// the gate: an arrow pointing out of the wall, and the main street to it from the heart
-		int gx = Layout.gateX(), gz = Layout.gateZ(round);
-		for (int i = 0; i <= 6; i++) {
-			dotBase(mc, heart, rotation, gx, gz + i, gateDust);
-			if (i >= 3) {
-				dotBase(mc, heart, rotation, gx - (6 - i), gz + i - 1, gateDust);
-				dotBase(mc, heart, rotation, gx + (6 - i), gz + i - 1, gateDust);
+		int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+		boolean wet = false;
+		float[] wall = new float[ring.size() * 3];
+		for (int i = 0; i < ring.size(); i++) {
+			int[] g = ground(mc, heart, rotation, ring.get(i)[0], ring.get(i)[1], wall, i * 3);
+			if (g != null) {
+				lo = Math.min(lo, g[0]);
+				hi = Math.max(hi, g[0]);
+				wet |= g[1] == 1;
 			}
 		}
-		for (int z = Layout.HZ + 3; z < gz; z += 3) {
-			dotBase(mc, heart, rotation, gx, z, campDust);
+		float[] moatEdge = new float[edge.size() * 3];
+		for (int i = 0; i < edge.size(); i++) {
+			ground(mc, heart, rotation, edge.get(i)[0], edge.get(i)[1], moatEdge, i * 3);
 		}
-		for (int i = 0; i < 4; i++) {
-			mc.level.addParticle(ParticleTypes.END_ROD, heart.getX() + 0.5, heart.getY() + 0.3 + i * 0.7, heart.getZ() + 0.5, 0, 0.02, 0);
-		}
+		// the gate: its middle on the wall line and the way out (+z of the base frame, turned)
+		float[] gate = new float[6];
+		int[] gg = ground(mc, heart, rotation, Layout.gateX(), Layout.gateZ(round), gate, 0);
+		BlockPos out = Template.rotate(new BlockPos(0, 0, 1), rotation);
+		gate[3] = out.getX();
+		gate[4] = 0;
+		gate[5] = out.getZ();
+		CharterHologram.show(new CharterHologram.View(heart, rotation, style, round, color, true, wall, moatEdge, gg == null ? new float[0] : gate));
 		if (ticks % 12 == 0) {
-			String style = Style.forBiome(mc.level.getBiome(heart).getRegisteredName());
 			Component ground = Component.translatable(wet ? "kingdomquest.preview.ground_water"
 					: hi - lo > 10 ? "kingdomquest.preview.ground_steep" : "kingdomquest.preview.ground_ok");
-			Direction out = rotation.rotate(Direction.SOUTH);
+			Direction dir = rotation.rotate(Direction.SOUTH);
 			mc.player.sendOverlayMessage(Component.translatable("kingdomquest.preview.info", data.name(),
-					Component.translatable("kingdomquest.style." + style), Component.translatable("kingdomquest.dir." + out.getSerializedName()), ground));
+					Component.translatable("kingdomquest.style." + style), Component.translatable("kingdomquest.dir." + dir.getSerializedName()), ground));
 		}
 	}
 
-	/** A dot of the wall line at a base-frame point; returns {ground height, 1 if water} or null if the land isn't there. */
-	private static int[] traced(Minecraft mc, BlockPos heart, Rotation r, double bx, double bz, ParticleOptions p) {
+	/**
+	 * Puts the ground point of a base-frame column into {@code into} at {@code at} (x, y, z in the world; the middle
+	 * of the column, on its top). Returns {ground height, 1 if water} or null if the land isn't loaded there.
+	 */
+	private static int[] ground(Minecraft mc, BlockPos heart, Rotation r, double bx, double bz, float[] into, int at) {
 		BlockPos rel = Layout.rel(r, (int) Math.round(bx), 0, (int) Math.round(bz));
 		int x = heart.getX() + rel.getX(), z = heart.getZ() + rel.getZ();
 		int y = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-		if (y <= mc.level.getMinY() + 1) {
+		boolean loaded = y > mc.level.getMinY() + 1;
+		into[at] = x + 0.5f;
+		into[at + 1] = loaded ? y : heart.getY();
+		into[at + 2] = z + 0.5f;
+		if (!loaded) {
 			return null;
 		}
-		dot(mc, x, z, heart.getY(), p);
 		boolean water = !mc.level.getFluidState(new BlockPos(x, y - 1, z)).isEmpty();
 		return new int[] {y, water ? 1 : 0};
-	}
-
-	private static void dotBase(Minecraft mc, BlockPos heart, Rotation r, double bx, double bz, ParticleOptions p) {
-		BlockPos rel = Layout.rel(r, (int) Math.round(bx), 0, (int) Math.round(bz));
-		dot(mc, heart.getX() + rel.getX(), heart.getZ() + rel.getZ(), heart.getY(), p);
-	}
-
-	/** A dot on the ground of a column (seen from afar: the wall line is longer than particles are usually drawn). */
-	private static void dot(Minecraft mc, int x, int z, int floor, ParticleOptions p) {
-		if (drawn >= BUDGET) {
-			return;
-		}
-		int y = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-		if (y <= mc.level.getMinY() + 1) {
-			return; // land not loaded here
-		}
-		drawn++;
-		mc.level.addAlwaysVisibleParticle(p, x + 0.5, y + 0.15, z + 0.5, 0, 0, 0);
 	}
 
 	private static void ring(Minecraft mc, BlockPos at, double r, ParticleOptions p) {
