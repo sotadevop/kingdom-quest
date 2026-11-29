@@ -86,11 +86,27 @@ public final class CharterHologram {
 		float t = (System.currentTimeMillis() % 100_000L) / 1000f;
 		ps.pushPose();
 		ps.translate(-cam.x, -cam.y, -cam.z);
-		ghost(v, ps, out, t);
-		lines(v, ps, out, t);
-		model(v, ps, out, t);
+		// each part on its own: if one fails (new rendering in 26.3, not seen in a game yet), the others still show
+		// and the game keeps running; the failure is logged once
+		for (int part = 0; part < 3; part++) {
+			if (broken[part]) {
+				continue;
+			}
+			try {
+				switch (part) {
+					case 0 -> ghost(v, ps, out, t);
+					case 1 -> lines(v, ps, out, t);
+					default -> model(v, ps, out, t);
+				}
+			} catch (RuntimeException e) {
+				broken[part] = true;
+				io.github.sotadevop.kingdomquest.KingdomQuest.LOG.error("Charter preview part {} failed, switched off", part, e);
+			}
+		}
 		ps.popPose();
 	}
+
+	private static final boolean[] broken = new boolean[3];
 
 	// ------------------------------------------------------------------ the ghost of the first camp
 
