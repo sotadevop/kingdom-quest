@@ -981,6 +981,11 @@ final class RoadLink {
 			Blocks.GRAVEL, Blocks.ANDESITE, Blocks.SMOOTH_SANDSTONE, Blocks.CUT_SANDSTONE, Blocks.SANDSTONE, Blocks.SMOOTH_RED_SANDSTONE,
 			Blocks.CUT_RED_SANDSTONE, Blocks.RED_SANDSTONE, Blocks.TERRACOTTA, Blocks.MUD_BRICKS, Blocks.PACKED_MUD, Blocks.COARSE_DIRT);
 
+	/** A block a country road is paved with (in any region). */
+	static boolean roadStone(BlockState st) {
+		return ROAD_STONE.contains(st.getBlock()) || st.is(Blocks.MOSSY_STONE_BRICKS) || st.is(Blocks.CUT_SANDSTONE);
+	}
+
 	static Kit kit(ServerLevel level, BlockPos at) {
 		String biome = level.getBiome(at).getRegisteredName();
 		if (biome.contains("badlands")) {
