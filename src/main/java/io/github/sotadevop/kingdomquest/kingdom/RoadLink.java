@@ -654,7 +654,7 @@ final class RoadLink {
 			BlockPos up = job.line().get(j);
 			int dx = up.getX() - p.getX(), dz = up.getZ() - p.getZ();
 			Direction toward = Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? Direction.EAST : Direction.WEST) : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
-			BlockState stair = (job.tier() >= 2 ? Blocks.COBBLESTONE_STAIRS : Blocks.MUD_BRICK_STAIRS).defaultBlockState()
+			BlockState stair = (job.tier() >= 2 ? kit(level, p).stairs() : Blocks.MUD_BRICK_STAIRS.defaultBlockState())
 					.setValue(StairBlock.FACING, toward);
 			for (int w = -1; w <= 1; w++) {
 				BlockPos cell = new BlockPos(p.getX(), y + 1, p.getZ()).relative(side, w);
@@ -729,7 +729,7 @@ final class RoadLink {
 						}
 						pave(level, cell, w, job.tier(), false);
 						if (half) {
-							set(level, cell.above(), (job.tier() >= 2 ? Blocks.COBBLESTONE_SLAB : Blocks.MUD_BRICK_SLAB).defaultBlockState());
+							set(level, cell.above(), job.tier() >= 2 ? kit(level, cell).slab() : Blocks.MUD_BRICK_SLAB.defaultBlockState());
 						}
 					}
 					// the sides of the cutting slope back a block per block, never a wall (field test: cuttings by a gate
@@ -771,7 +771,7 @@ final class RoadLink {
 						BlockPos at = new BlockPos(cell.getX(), y, cell.getZ());
 						pave(level, at, w, job.tier(), true);
 						if (half) {
-							set(level, at.above(), Blocks.STONE_BRICK_SLAB.defaultBlockState());
+							set(level, at.above(), kit(level, at).slab());
 						}
 					} else {
 						int gy = groundAt(level, cell);
@@ -793,8 +793,8 @@ final class RoadLink {
 					for (int w : new int[] {-2, 2}) {
 						BlockPos rail = new BlockPos(p.getX(), half ? y + 1 : y, p.getZ()).relative(side, w);
 						support(level, rail);
-						set(level, rail, Blocks.STONE_BRICKS.defaultBlockState());
-						set(level, rail.above(), Blocks.STONE_BRICK_WALL.defaultBlockState());
+						set(level, rail, kit(level, rail).main());
+						set(level, rail.above(), kit(level, rail).wall());
 					}
 				} else if (job.tier() >= 2 && k % 24 == 12) {
 					post(level, p.relative(side, 2));
@@ -846,9 +846,10 @@ final class RoadLink {
 			if (Math.abs(w) <= 1) {
 				pave(level, cell, w, job.tier(), true, false);
 			} else {
-				set(level, cell, Blocks.STONE_BRICKS.defaultBlockState());
+				Kit kit = kit(level, cell);
+				set(level, cell, kit.main());
 				boolean post = pier || pos == 0 || pos == len - 1;
-				set(level, cell.above(), (post ? Blocks.STONE_BRICKS : Blocks.STONE_BRICK_WALL).defaultBlockState());
+				set(level, cell.above(), post ? kit.main() : kit.wall());
 				if (post) {
 					set(level, cell.above(2), Blocks.LANTERN.defaultBlockState());
 				}
@@ -953,15 +954,56 @@ final class RoadLink {
 		}
 	}
 
+	/**
+	 * The road's stone where it runs (user, 2026-11-29: brick roads didn't fit a sand castle): the region's own, like
+	 * the streets inside its towns. main/crack: raised roads, bridges and their parapets; centre/side: paving.
+	 */
+	record Kit(BlockState main, BlockState crack, BlockState centre, BlockState centreAlt, BlockState side, BlockState sideAlt, BlockState wall,
+			BlockState stairs, BlockState slab) {
+	}
+
+	private static Kit kit(Block main, Block crack, Block centre, Block centreAlt, Block side, Block sideAlt, Block wall, Block stairs, Block slab) {
+		return new Kit(main.defaultBlockState(), crack.defaultBlockState(), centre.defaultBlockState(), centreAlt.defaultBlockState(),
+				side.defaultBlockState(), sideAlt.defaultBlockState(), wall.defaultBlockState(), stairs.defaultBlockState(), slab.defaultBlockState());
+	}
+
+	private static final Kit TEMPERATE = kit(Blocks.STONE_BRICKS, Blocks.CRACKED_STONE_BRICKS, Blocks.COBBLESTONE, Blocks.GRAVEL, Blocks.COBBLESTONE,
+			Blocks.MOSSY_COBBLESTONE, Blocks.STONE_BRICK_WALL, Blocks.COBBLESTONE_STAIRS, Blocks.COBBLESTONE_SLAB);
+	private static final Kit NORTH = kit(Blocks.COBBLESTONE, Blocks.MOSSY_COBBLESTONE, Blocks.COBBLESTONE, Blocks.GRAVEL, Blocks.COBBLESTONE,
+			Blocks.ANDESITE, Blocks.COBBLESTONE_WALL, Blocks.COBBLESTONE_STAIRS, Blocks.COBBLESTONE_SLAB);
+	private static final Kit DESERT = kit(Blocks.SMOOTH_SANDSTONE, Blocks.CUT_SANDSTONE, Blocks.SMOOTH_SANDSTONE, Blocks.SANDSTONE, Blocks.SANDSTONE,
+			Blocks.CUT_SANDSTONE, Blocks.SANDSTONE_WALL, Blocks.SANDSTONE_STAIRS, Blocks.SMOOTH_SANDSTONE_SLAB);
+	private static final Kit MESA = kit(Blocks.SMOOTH_RED_SANDSTONE, Blocks.CUT_RED_SANDSTONE, Blocks.SMOOTH_RED_SANDSTONE, Blocks.RED_SANDSTONE,
+			Blocks.RED_SANDSTONE, Blocks.TERRACOTTA, Blocks.RED_SANDSTONE_WALL, Blocks.RED_SANDSTONE_STAIRS, Blocks.SMOOTH_RED_SANDSTONE_SLAB);
+	private static final Kit JUNGLE = kit(Blocks.MUD_BRICKS, Blocks.PACKED_MUD, Blocks.PACKED_MUD, Blocks.COARSE_DIRT, Blocks.MUD_BRICKS,
+			Blocks.MOSSY_COBBLESTONE, Blocks.MUD_BRICK_WALL, Blocks.MUD_BRICK_STAIRS, Blocks.MUD_BRICK_SLAB);
+	private static final Set<Block> ROAD_STONE = Set.of(Blocks.STONE_BRICKS, Blocks.CRACKED_STONE_BRICKS, Blocks.COBBLESTONE, Blocks.MOSSY_COBBLESTONE,
+			Blocks.GRAVEL, Blocks.ANDESITE, Blocks.SMOOTH_SANDSTONE, Blocks.CUT_SANDSTONE, Blocks.SANDSTONE, Blocks.SMOOTH_RED_SANDSTONE,
+			Blocks.CUT_RED_SANDSTONE, Blocks.RED_SANDSTONE, Blocks.TERRACOTTA, Blocks.MUD_BRICKS, Blocks.PACKED_MUD, Blocks.COARSE_DIRT);
+
+	static Kit kit(ServerLevel level, BlockPos at) {
+		String biome = level.getBiome(at).getRegisteredName();
+		if (biome.contains("badlands")) {
+			return MESA;
+		}
+		return switch (Style.forBiome(biome)) {
+			case "arid" -> DESERT;
+			case "frozen", "highland" -> NORTH;
+			case "wild" -> JUNGLE;
+			default -> TEMPERATE;
+		};
+	}
+
 	/** Stone under a raised block, down to the ground or the riverbed. */
 	private static void support(ServerLevel level, BlockPos top) {
+		Kit kit = kit(level, top);
 		BlockPos.MutableBlockPos pos = top.below().mutable();
 		for (int d = 0; d < 40 && pos.getY() > level.getMinY(); d++, pos.move(0, -1, 0)) {
 			BlockState st = level.getBlockState(pos);
 			if (!(st.isAir() || st.canBeReplaced() || st.getBlock() instanceof LiquidBlock || st.is(BlockTags.LEAVES))) {
 				return;
 			}
-			level.setBlock(pos, (d % 4 == 3 ? Blocks.MOSSY_STONE_BRICKS : Blocks.STONE_BRICKS).defaultBlockState(), Block.UPDATE_CLIENTS);
+			level.setBlock(pos, d % 4 == 3 ? kit.crack() : kit.main(), Block.UPDATE_CLIENTS);
 		}
 	}
 
@@ -982,19 +1024,20 @@ final class RoadLink {
 		}
 		int h = Math.floorMod(cell.getX() * 31 + cell.getZ() * 17, 7);
 		BlockState block;
+		Kit kit = kit(level, cell);
 		if (raised) {
 			if (fillBelow) {
 				support(level, cell);
 			}
-			block = (h == 0 ? Blocks.CRACKED_STONE_BRICKS : Blocks.STONE_BRICKS).defaultBlockState();
+			block = h == 0 ? kit.crack() : kit.main();
 		} else if (tier >= 2) {
-			block = (w == 0 ? (h < 2 ? Blocks.COBBLESTONE : Blocks.GRAVEL) : h == 0 ? Blocks.MOSSY_COBBLESTONE : Blocks.COBBLESTONE).defaultBlockState();
+			block = w == 0 ? (h < 2 ? kit.centre() : kit.centreAlt()) : h == 0 ? kit.sideAlt() : kit.side();
 		} else {
 			block = (w == 0 || h < 4 ? Blocks.DIRT_PATH : Blocks.COARSE_DIRT).defaultBlockState();
 		}
 		BlockState now = level.getBlockState(cell);
-		if (now.getBlock() instanceof LiquidBlock || now.isAir() || SiteWork.natural(now) || SiteWork.earthwork(now) || now.is(Blocks.DIRT_PATH) || now.is(Blocks.GRAVEL)
-				|| now.is(Blocks.COBBLESTONE) || now.is(Blocks.MOSSY_COBBLESTONE) || now.is(Blocks.SPRUCE_PLANKS) || now.is(Blocks.STONE_BRICKS)) {
+		if (now.getBlock() instanceof LiquidBlock || now.isAir() || SiteWork.natural(now) || SiteWork.earthwork(now) || now.is(Blocks.DIRT_PATH)
+				|| now.is(Blocks.SPRUCE_PLANKS) || ROAD_STONE.contains(now.getBlock())) {
 			level.setBlock(cell, block, Block.UPDATE_CLIENTS);
 			BlockPos below = cell.below();
 			if (block.is(Blocks.GRAVEL) && (level.getBlockState(below).isAir() || level.getBlockState(below).getBlock() instanceof LiquidBlock)) {
@@ -1016,7 +1059,7 @@ final class RoadLink {
 
 	// ---- the way out of the gate ----
 
-	private static final int OUT_RADIUS = 210;
+	private static final int OUT_RADIUS = 270;
 	/** Where the last way-out road of a settlement bends most (its middle), for the field test's views. */
 	static final Map<UUID, BlockPos> WAY_OUT = new HashMap<>();
 	static final String WAY_OUT_KEY = "wayout";

@@ -149,6 +149,22 @@ final class People {
 		return v;
 	}
 
+	/** "Name, Role" for a new man of the kingdom: a name of its region nobody else there has (user, 2026-11-29). */
+	private static String personName(ServerLevel level, Settlement s, String role) {
+		int region = io.github.sotadevop.kingdomquest.npc.Folk.region(s.style());
+		return io.github.sotadevop.kingdomquest.npc.Folk.label(
+				io.github.sotadevop.kingdomquest.npc.Folk.name(region, false, level.getRandom().nextInt(), namesInUse(level, s)), role);
+	}
+
+	/** The architect and builders of older versions were only "Architect" and "Builder": they get a name of their own. */
+	private static void named(ServerLevel level, Settlement s, List<KingdomNpc> people, String role) {
+		for (KingdomNpc v : people) {
+			if (v.getCustomName() == null || v.getCustomName().getString().equals(role)) {
+				v.setCustomName(Component.literal(personName(level, s, role)));
+			}
+		}
+	}
+
 	/** The personal names already given to the kingdom's people (workers, guards, knights), so a new one gets another. */
 	static java.util.Set<String> namesInUse(ServerLevel level, Settlement s) {
 		java.util.Set<String> out = new java.util.HashSet<>();
@@ -185,10 +201,15 @@ final class People {
 		// villagers from older versions of the mod (before our own NPCs) are retired
 		level.getEntitiesOfClass(net.minecraft.world.entity.npc.villager.Villager.class, new AABB(s.heart()).inflate(96, 48, 96),
 				v -> v.getAttached(ROLE) != null).forEach(Entity::discard);
-		if (s.level(Settlement.MAIN) < 4 || !level.isLoaded(s.heart()) || !find(level, s, ARCHITECT).isEmpty()) {
+		if (s.level(Settlement.MAIN) < 4 || !level.isLoaded(s.heart())) {
 			return;
 		}
-		KingdomNpc v = spawn(level, s, ARCHITECT, "Architect", s.heart().offset(Template_rotate(s, 0, -2)));
+		List<KingdomNpc> there = find(level, s, ARCHITECT);
+		if (!there.isEmpty()) {
+			named(level, s, there, "Architect");
+			return;
+		}
+		KingdomNpc v = spawn(level, s, ARCHITECT, personName(level, s, "Architect"), s.heart().offset(Template_rotate(s, 0, -2)));
 		if (v != null) {
 			v.setNoAi(true);
 		}
@@ -196,7 +217,7 @@ final class People {
 
 	/** The architect stays at his post, and nobody stands inside anybody else. */
 	static void spread(ServerLevel level, Settlement s) {
-		List<KingdomNpc> all = level.getEntitiesOfClass(KingdomNpc.class, new AABB(s.heart()).inflate(110, 48, 110), Entity::isAlive);
+		List<KingdomNpc> all = level.getEntitiesOfClass(KingdomNpc.class, new AABB(s.heart()).inflate(200, 48, 200), Entity::isAlive);
 		for (int i = 0; i < all.size(); i++) {
 			for (int j = i + 1; j < all.size(); j++) {
 				KingdomNpc a = all.get(i);
@@ -244,11 +265,12 @@ final class People {
 			if (level.getNearestPlayer(home.getX(), home.getY(), home.getZ(), 16, false) != null) {
 				return; // nobody appears in front of the player
 			}
-			KingdomNpc v = spawn(level, s, WORKER, "Builder", home);
+			KingdomNpc v = spawn(level, s, WORKER, personName(level, s, "Builder"), home);
 			if (v != null) {
 				v.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_PICKAXE));
 			}
 		}
+		named(level, s, have, "Builder");
 		if (!s.job().isEmpty()) {
 			return;
 		}

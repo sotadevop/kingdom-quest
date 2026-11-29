@@ -1215,11 +1215,17 @@ final class Grade {
 		Rotation turn = Rotation.values()[s.rotation()];
 		boolean round = Settlements.round(s);
 		int changed = 0;
+		boolean plot = s.level(LordPlot.TRACK) > 0;
+		boolean touchesPlot = false;
 		for (int i = si * SECTION; i < Math.min(this.w, (si + 1) * SECTION); i++) {
 			for (int k = sk * SECTION; k < Math.min(this.d, (sk + 1) * SECTION); k++) {
 				int c = i * this.d + k;
 				if (this.kind[c] == UNTOUCHED) {
 					continue;
+				}
+				if (plot && LordPlot.owned(s, new BlockPos(this.x0 + i, 0, this.z0 + k))) {
+					touchesPlot = true;
+					continue; // the lord's own plot was levelled before he got it: from then on it is his (user, 2026-11-29)
 				}
 				if (this.orig != null && !this.origReal.get(c)) { // the real natural ground, before anything works it
 					this.real[c] = (short) land(level, this.x0 + i, this.z0 + k)[0];
@@ -1245,8 +1251,10 @@ final class Grade {
 			this.dirty = true;
 			return;
 		}
-		SiteWork.dropFloating(level, ax - 4, az - 4, ax + SECTION + 3, az + SECTION + 3, built);
-		SiteWork.stumps(level, ax, az, ax + SECTION - 1, az + SECTION - 1, built, surface);
+		if (!touchesPlot) {
+			SiteWork.dropFloating(level, ax - 4, az - 4, ax + SECTION + 3, az + SECTION + 3, built);
+			SiteWork.stumps(level, ax, az, ax + SECTION - 1, az + SECTION - 1, built, surface);
+		}
 		// nobody is left inside new ground; whoever stands where the land was cut away floats down
 		for (net.minecraft.world.entity.LivingEntity e : level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
 				new net.minecraft.world.phys.AABB(ax, level.getMinY(), az, ax + SECTION, level.getMinY() + level.getHeight(), az + SECTION))) {
@@ -1594,7 +1602,7 @@ final class Grade {
 				}
 				BlockState ground = level.getBlockState(pos.set(x, t, z));
 				BlockState over = level.getBlockState(pos.set(x, t + 1, z));
-				if (!over.isAir() || built.contains(BlockPos.asLong(x, t, z))) {
+				if (!over.isAir() || built.contains(BlockPos.asLong(x, t, z)) || LordPlot.protects(s, pos)) {
 					continue;
 				}
 				BlockPos at = new BlockPos(x, t + 1, z);

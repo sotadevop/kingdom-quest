@@ -160,12 +160,12 @@ final class Defense {
 			return;
 		}
 		// golem guards from older versions retire
-		level.getEntitiesOfClass(Mob.class, new AABB(s.heart()).inflate(120, 64, 120),
+		level.getEntitiesOfClass(Mob.class, new AABB(s.heart()).inflate(200, 64, 200),
 				m -> !(m instanceof io.github.sotadevop.kingdomquest.npc.KingdomNpc) && (GUARD + "|" + s.id()).equals(m.getAttached(People.ROLE)))
 				.forEach(Mob::discard);
 		// the whole site (2x bigger since 2026-11-23): guards at far towers weren't found and got doubled every
 		// time (user, 2026-11-26: five guards inside each other)
-		List<Mob> guards = find(level, s, GUARD, 260);
+		List<Mob> guards = find(level, s, GUARD, 320);
 		java.util.Set<String> used = People.namesInUse(level, s);
 		int rgb = net.minecraft.world.item.DyeColor.byId(s.color()).getTextureDiffuseColor() & 0xFFFFFF;
 		List<Post> posts = lvl >= 1 && s.job().isEmpty() ? posts(level, s) : null; // while something is being built, posts stay as they are
@@ -310,7 +310,8 @@ final class Defense {
 			if (broken >= 2) {
 				return;
 			}
-			if (p.getY() < s.heart().getY() || p.equals(s.heart()) || !built.contains(p.asLong()) || level.getBlockState(p).isAir()) {
+			if (p.getY() < s.heart().getY() || p.equals(s.heart()) || !built.contains(p.asLong()) || level.getBlockState(p).isAir()
+					|| LordPlot.protects(s, p)) { // raiders can't break anything in the lord's own plot (user, 2026-11-29)
 				continue;
 			}
 			level.levelEvent(2001, p, net.minecraft.world.level.block.Block.getId(level.getBlockState(p)));

@@ -127,9 +127,10 @@ public final class LordChanges {
 	/** Within the settlement's ground (the same radius the builders protect). */
 	private static boolean inside(Settlement s, BlockPos pos) {
 		int main = s.level(Settlement.MAIN);
-		int r = main >= 7 ? 80 : main >= 4 ? 40 : 20;
+		int r = main >= 7 ? 170 : main >= 4 ? 40 : 20;   // the town reaches the wall ring (about 320 x 250 since 2026-11-29)
+		// his own plot is his: what he builds there is no change to the plan, so repair and undo never see it
 		return Math.abs(pos.getX() - s.heart().getX()) <= r && Math.abs(pos.getZ() - s.heart().getZ()) <= r
-				&& Math.abs(pos.getY() - s.heart().getY()) < 48;
+				&& Math.abs(pos.getY() - s.heart().getY()) < 48 && !LordPlot.protects(s, pos);
 	}
 
 	/** The lord's changes in a settlement: position -> the block he left there. */

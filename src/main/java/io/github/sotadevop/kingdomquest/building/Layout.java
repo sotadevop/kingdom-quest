@@ -40,6 +40,9 @@ public final class Layout {
 	private static final Map<String, int[]> PLOTS = new HashMap<>();
 	private static final Map<String, int[]> RESERVED = new HashMap<>();
 	private static final Map<String, int[]> OUTSIDE = new HashMap<>();
+	/** The lord's own plot per level (x0, z0, x1, z1) and the inner ward's wall line (x0, x1, z0, z1). */
+	private static final Map<String, int[]> LORD = new HashMap<>();
+	private static final int[] INNER;
 	private static final Map<Integer, List<int[]>> TOWERS = new HashMap<>();
 	private static final int[] KEEP;
 	private static final List<int[]> STREETS = new ArrayList<>();
@@ -88,6 +91,8 @@ public final class Layout {
 		readMap(j, "plots", PLOTS);
 		readMap(j, "reserved", RESERVED);
 		readMap(j, "outside", OUTSIDE);
+		readMap(j, "lordplot", LORD);
+		INNER = ints(j.getAsJsonArray("inner"), new int[] {0, 0, 0, 0});
 		if (j.has("houses")) {
 			for (Map.Entry<String, JsonElement> e : j.getAsJsonObject("houses").entrySet()) {
 				List<int[]> rs = new ArrayList<>();
@@ -199,6 +204,17 @@ public final class Layout {
 	/** A position of the base frame (already where it lies in the big site) relative to the heart, rotated. */
 	public static BlockPos rel(Rotation r, int bx, int by, int bz) {
 		return Template.rotate(new BlockPos(bx - HX, by, bz - HZ), r);
+	}
+
+	/** The lord's own plot at a level (1-4) in the base frame: x0, z0, x1, z1; null for none. */
+	public static int[] lordPlot(int level) {
+		int[] r = LORD.get(String.valueOf(level));
+		return r == null ? null : r.clone();
+	}
+
+	/** The inner ward's wall line in the base frame: x0, x1, z0, z1. */
+	public static int[] inner() {
+		return INNER.clone();
 	}
 
 	/** The wall ring relative to the heart, unrotated: {x0, z0, x1, z1}. */

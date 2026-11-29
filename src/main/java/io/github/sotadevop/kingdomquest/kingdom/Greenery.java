@@ -49,6 +49,11 @@ final class Greenery {
 				continue;
 			}
 			BlockPos col = s.heart().offset(Layout.rel(r, spots[i][0], 0, spots[i][1]));
+			if (LordPlot.protects(s, col)) {
+				done.set(i); // nothing is planted in the lord's own plot
+				changed = true;
+				continue;
+			}
 			if (!level.isLoaded(col) || !g.settled(col.getX(), col.getZ())) {
 				continue;
 			}

@@ -51,8 +51,8 @@ public final class Settlements {
 			.initializer(List::of)
 			.buildAndRegister(Identifier.fromNamespaceAndPath(KingdomQuest.MOD_ID, "settlements"));
 
-	/** Minimum distance between two hearts: two sites with their slopes never overlap (ring about 260 x 200, plan reach 62). */
-	private static final int SPACING = 400;
+	/** Minimum distance between two hearts: two sites with their slopes never overlap (ring about 320 x 250, round 380 x 316, plan reach 62). */
+	private static final int SPACING = 540;
 	private static final int CONFIRM_TICKS = 200;
 	/** Replaced or removed builder blocks never drop items (banners, beds, torches popping off...). */
 	private static final int NO_DROPS = Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS;
@@ -431,7 +431,7 @@ public final class Settlements {
 	static final Set<String> LIFTED = Set.of("farm", "smith", "wood", "library", "brewery", "stables", "barracks", "guild", "apiary", "kennel",
 			"trophy", "tavern", "market", "cartographer", "music", "workshop", "armorer", "tannery", "archaeology", "mine", "nether", "royal",
 			Progression.STOREHOUSE, Progression.CHURCH, Progression.TOWNHALL, Progression.GARDEN, Progression.MARKETHALL, Progression.BELFRY, Progression.MONASTERY,
-			"mill", "bakery", "herbs", "weaver", "dyehouse", "carpenter", "sawmill", "smelter", "saddler");
+			"mill", "bakery", "herbs", "weaver", "dyehouse", "carpenter", "sawmill", "smelter", "saddler", LordPlot.TRACK);
 
 	/** The track (key of {@link Settlement#built()}) a job's building belongs to. */
 	static String builtTrack(String job) {
@@ -954,8 +954,34 @@ public final class Settlements {
 			}
 		}
 		put(server, after);
+		recolorPeople(level, after);
 		player.sendOverlayMessage(Component.translatable("kingdomquest.recolored", s.name()));
 		sendInfo(player, after);
+	}
+
+	/**
+	 * The guards, knights and their horses wear the kingdom's colour too: a new colour reaches their leather and their
+	 * shields at once (user, 2026-11-26: the houses changed colour, the soldiers kept the old one).
+	 */
+	static void recolorPeople(ServerLevel level, Settlement s) {
+		String id = s.id().toString();
+		int rgb = net.minecraft.world.item.DyeColor.byId(s.color()).getTextureDiffuseColor() & 0xFFFFFF;
+		net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(s.heart()).inflate(320, 96, 320);
+		for (net.minecraft.world.entity.LivingEntity e : level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, box, e -> {
+			String role = e.getAttached(People.ROLE);
+			return role != null && role.contains(id);
+		})) {
+			for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+				net.minecraft.world.item.ItemStack st = e.getItemBySlot(slot);
+				if (st.has(net.minecraft.core.component.DataComponents.DYED_COLOR)) {
+					net.minecraft.world.item.ItemStack copy = st.copy();
+					copy.set(net.minecraft.core.component.DataComponents.DYED_COLOR, new net.minecraft.world.item.component.DyedItemColor(rgb));
+					e.setItemSlot(slot, copy);
+				} else if (st.is(net.minecraft.world.item.Items.SHIELD) && e instanceof io.github.sotadevop.kingdomquest.npc.KingdomNpc npc) {
+					e.setItemSlot(slot, npc.shield(s.color()));
+				}
+			}
+		}
 	}
 
 	// ---- test tools (/kingdomquest test ...) ----
@@ -1296,12 +1322,12 @@ public final class Settlements {
 	}
 
 	/** Where the road from the gate ends for the places outside the walls (base frame): the outposts' edge, the lists. */
-	private static final Map<String, int[]> ROAD_OUT = Map.of("quarry", new int[] {-195, 0}, "lumbercamp", new int[] {195, -18},
-			"minecamp", new int[] {195, 40});
+	private static final Map<String, int[]> ROAD_OUT = Map.of("quarry", new int[] {-240, 0}, "lumbercamp", new int[] {254, -18},
+			"minecamp", new int[] {254, 40});
 
 	/** The outposts' spots in the base frame (tools/buildings.py OUTPOSTS): where each is looked for first. */
-	private static final Map<String, int[]> OUTPOST_SPOTS = Map.of("quarry", new int[] {-205, 0}, "lumbercamp", new int[] {205, -18},
-			"minecamp", new int[] {205, 40});
+	private static final Map<String, int[]> OUTPOST_SPOTS = Map.of("quarry", new int[] {-250, 0}, "lumbercamp", new int[] {264, -18},
+			"minecamp", new int[] {264, 40});
 
 	/**
 	 * How far an outpost is moved from its spot (world blocks, decided once and kept): to the nearest dry, fairly level
@@ -2518,6 +2544,9 @@ public final class Settlements {
 			if (moat.contains(BlockPos.asLong(s.heart().getX() + c.dx(), 0, s.heart().getZ() + c.dz()))) {
 				continue; // the moat is nobody's building ground: never levelled, never filled
 			}
+			if (LordPlot.protects(s, s.heart().offset(c.dx(), 0, c.dz()))) {
+				continue; // the lord's own plot: his ground, never worked by the builders (user, 2026-11-29)
+			}
 			Integer h = houseGround.get(BlockPos.asLong(c.dx(), 0, c.dz()));
 			if (h != null && h == Integer.MIN_VALUE) {
 				continue; // a house that isn't built (on a hill of the look)
@@ -2534,10 +2563,14 @@ public final class Settlements {
 		Map<Long, BlockState> changes = LordChanges.of(server, s);
 		Map<Long, BlockState> oldPlan = changes.isEmpty() ? Map.of() : oldPlan(s);
 		List<Long> replaced = new ArrayList<>();
+		boolean isLordPlot = LordPlot.TRACK.equals(s.jobTrack());
 		if (index >= cols) {
 			for (int n = 0; n < perTick && index < cols + list.size(); n++, index++) {
 				Template.Placement p = list.get(index - cols);
 				BlockPos pos = s.heart().offset(p.offset());
+				if (!isLordPlot && LordPlot.protects(s, pos)) {
+					continue; // only the plot's own wall is ever built there
+				}
 				BlockState was = changes.get(pos.asLong());
 				if (was != null) {
 					// the lord changed this spot: it stays his where the new plan has the same block as the old one

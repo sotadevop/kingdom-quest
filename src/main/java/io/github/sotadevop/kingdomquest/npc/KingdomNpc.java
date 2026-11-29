@@ -287,6 +287,12 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 		this.addRoleGoals();
 	}
 
+	/** Those who go where the lord goes: his companion and the guild's fighters. */
+	private boolean followsLord() {
+		String r = role();
+		return r.equals("sword") || r.equals("archer") || r.equals("mage") || r.equals("companion");
+	}
+
 	private boolean ally() {
 		String r = role();
 		return r.equals("sword") || r.equals("archer") || r.equals("mage") || r.equals("companion") || r.equals("guard");
@@ -331,6 +337,16 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 			if (this.getCustomName() != null && !r.equals("sword") && !r.equals("archer") && !r.equals("mage") && !r.equals("companion")
 					&& !r.equals("guard") && !r.equals("worker")) {
 				this.setSkin(skinFor(this.getCustomName().getString()));
+			}
+		}
+		if (!this.level().isClientSide() && this.tickCount % 40 == 13 && !this.rallied && !this.followsLord()
+				&& this.level() instanceof net.minecraft.server.level.ServerLevel sl) {
+			// the lord's own plot is private: whoever wandered in is sent back out through its gate (user, 2026-11-29)
+			io.github.sotadevop.kingdomquest.kingdom.Settlement plot = io.github.sotadevop.kingdomquest.kingdom.LordPlot.at(sl.getServer(), this.blockPosition());
+			if (plot != null) {
+				net.minecraft.core.BlockPos out = io.github.sotadevop.kingdomquest.kingdom.LordPlot.outside(sl, plot);
+				this.getNavigation().stop();
+				this.snapTo(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, this.getYRot(), 0);
 			}
 		}
 		if (!this.level().isClientSide() && this.rallied && this.tickCount % 20 == 0) {
@@ -533,7 +549,12 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 		@Override
 		public void start() {
 			net.minecraft.core.BlockPos h = net.minecraft.core.BlockPos.of(this.npc.home);
-			this.npc.getNavigation().moveTo(h.getX() + this.npc.getRandom().nextInt(49) - 24, h.getY(), h.getZ() + this.npc.getRandom().nextInt(49) - 24, 0.7);
+			net.minecraft.core.BlockPos to = h.offset(this.npc.getRandom().nextInt(49) - 24, 0, this.npc.getRandom().nextInt(49) - 24);
+			if (this.npc.level() instanceof net.minecraft.server.level.ServerLevel sl
+					&& io.github.sotadevop.kingdomquest.kingdom.LordPlot.inAnyPlot(sl, to)) {
+				return; // a patrol never goes through the lord's own plot
+			}
+			this.npc.getNavigation().moveTo(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 0.7);
 		}
 	}
 
