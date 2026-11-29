@@ -2553,6 +2553,9 @@ public final class Settlements {
 		BlockState surface = SiteWork.surface(level, s.heart());
 		// the town houses of the main track stand on the plateau: their ground is worked at their own level
 		Map<Long, Integer> houseGround = Settlement.MAIN.equals(s.jobTrack()) ? houseLifts(s, 4) : Map.of();
+		if (index == 0 && LordPlot.TRACK.equals(s.jobTrack())) {
+			LordPlot.levelPiece(level, s, Integer.parseInt(s.job().substring(s.job().lastIndexOf('_') + 1)), base, allBuilt);
+		}
 		for (int n = 0; n < colsPerTick && index < cols; n++, index++) {
 			SiteWork.Column c = columns.get(index);
 			if (moat.contains(BlockPos.asLong(s.heart().getX() + c.dx(), 0, s.heart().getZ() + c.dz()))) {

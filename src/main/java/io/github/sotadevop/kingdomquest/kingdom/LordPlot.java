@@ -8,7 +8,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+
+import java.util.Set;
 
 /**
  * The lord's own plot (user, 2026-11-29): a piece of the inner ward that is his to build on. It is reserved at its
@@ -74,6 +78,55 @@ public final class LordPlot {
 		int gx = (r[0] + r[2]) / 2;
 		BlockPos p = s.heart().offset(Layout.rel(Rotation.values()[s.rotation()], gx, 0, r[3] + 4));
 		return level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p);
+	}
+
+	/**
+	 * Levels the piece of ground a level adds, before its wall goes up: the land's own top block at the plot's height,
+	 * nothing natural above it (trees whole), earth below it down to firm ground (a pond or a hollow is filled). The
+	 * part he already had is not touched. (Field test 2026-11-29: a lake inside the plot stayed, and the grading plan
+	 * leaves water to the building that stands there; here no building does.)
+	 */
+	static void levelPiece(ServerLevel level, Settlement s, int lv, BlockPos base, Set<Long> built) {
+		int[] r = Layout.lordPlot(lv);
+		int[] old = lv > 1 ? Layout.lordPlot(lv - 1) : null;
+		if (r == null) {
+			return;
+		}
+		BlockState surface = SiteWork.surface(level, s.heart());
+		BlockState under = SiteWork.subsoil(surface);
+		Rotation rot = Rotation.values()[s.rotation()];
+		int top = base.getY() - 1;
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		for (int x = r[0]; x <= r[2]; x++) {
+			for (int z = r[1]; z <= r[3]; z++) {
+				if (old != null && x >= old[0] && x <= old[2] && z >= old[1] && z <= old[3]) {
+					continue;
+				}
+				BlockPos col = s.heart().offset(Layout.rel(rot, x, 0, z));
+				for (int y = top + 1; y <= top + 32; y++) {
+					BlockState st = level.getBlockState(pos.set(col.getX(), y, col.getZ()));
+					if (st.isAir() || built.contains(pos.asLong())) {
+						continue;
+					}
+					if (st.is(net.minecraft.tags.BlockTags.LOGS)) {
+						SiteWork.removeTreeAt(level, pos.immutable(), built);
+					} else if (SiteWork.natural(st) || st.canBeReplaced() || st.is(net.minecraft.tags.BlockTags.LEAVES)) {
+						level.setBlock(pos, Blocks.AIR.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+					}
+				}
+				level.setBlock(pos.set(col.getX(), top, col.getZ()), surface, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+				for (int y = top - 1; y >= top - 24; y--) {
+					BlockState st = level.getBlockState(pos.set(col.getX(), y, col.getZ()));
+					boolean firm = !st.isAir() && st.getFluidState().isEmpty() && !st.canBeReplaced() && !st.is(net.minecraft.tags.BlockTags.LEAVES);
+					if (firm && y < top - 2) {
+						break;
+					}
+					if (!firm || !built.contains(pos.asLong())) {
+						level.setBlock(pos, under, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+					}
+				}
+			}
+		}
 	}
 
 	/** The settlement whose stores a lectern in the lord's own plot opens: his, if the storehouse stands. */
