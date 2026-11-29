@@ -151,7 +151,7 @@ final class TownSigns {
 			for (Place p : places) {
 				BlockPos w = s.heart().offset(Layout.rel(r, p.bx(), 0, p.bz()));
 				int dx = w.getX() - head.getX(), dz = w.getZ() - head.getZ();
-				if (dx * dx + dz * dz < 10 * 10 || dx * dx + dz * dz > 170 * 170 || Roadside.horizontalDir(dx, dz) != face) {
+				if (dx * dx + dz * dz < 10 * 10 || dx * dx + dz * dz > 230 * 230 || Roadside.horizontalDir(dx, dz) != face) {
 					continue;
 				}
 				shown.add(p);

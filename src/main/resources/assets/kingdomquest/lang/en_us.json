@@ -549,5 +549,10 @@
 	"kingdomquest.dir.west": "west",
 	"kingdomquest.outpost.moved": "A camp stood on the water: the builders take it down, with its road over the sea, and build it again on dry land.",
 	"kingdomquest.addon.barracks_4": "Barracks - Diamond Guard (8 guards, diamond gear)",
-	"kingdomquest.req.diamond_armor": "Wear a piece of diamond armor"
+	"kingdomquest.req.diamond_armor": "Wear a piece of diamond armor",
+	"kingdomquest.track.lordplot": "Lord's Plot",
+	"kingdomquest.lordplot.lordplot_1": "Lord's Plot (16 x 16)",
+	"kingdomquest.lordplot.lordplot_2": "Lord's Plot (24 x 24)",
+	"kingdomquest.lordplot.lordplot_3": "Lord's Plot (32 x 32)",
+	"kingdomquest.lordplot.lordplot_4": "Lord's Plot (48 x 48)"
 }

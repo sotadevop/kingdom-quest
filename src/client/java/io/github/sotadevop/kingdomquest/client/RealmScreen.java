@@ -308,7 +308,9 @@ public class RealmScreen extends Screen {
 	private static final String[] LOOKS = {"Steve", "Alex", "Ari", "Efe", "Kai", "Makena", "Noor", "Sunny", "Zuri"};
 	private static final int ROW_H = 16;
 	private static final int CARD_GAP = 4;
-	private static final int CARD_H = 112; // room for two rows of buttons (user, 2026-11-26: three in one row were cut off)
+	// room for two rows of buttons (user, 2026-11-26: three in one row were cut off), and two rows of cards on the page
+	// (user, 2026-11-29: at 112 only one row fitted, so the list looked like five people)
+	private static final int CARD_H = 98;
 	private static final int CELL_W = 58;
 	private static final int CELL_H = 82;
 
@@ -1025,12 +1027,12 @@ public class RealmScreen extends Screen {
 				net.minecraft.world.entity.LivingEntity m = people ? model(o.get("skin").getAsInt()) : animal(o.get("type").getAsString());
 				if (m != null) {
 					// an animal's figure is scaled to fit the card (a horse is bigger than a cat)
-					int size = people ? 28 : (int) Math.max(8, Math.min(30, 44 / Math.max(m.getBbHeight(), m.getBbWidth() * 1.2f)));
-					InventoryScreen.extractEntityInInventoryFollowsMouse(g, x + 2, y + 2, x + w - 2, y + 62, size, 0.0625f, mouseX, mouseY, m);
+					int size = people ? 21 : (int) Math.max(7, Math.min(23, 34 / Math.max(m.getBbHeight(), m.getBbWidth() * 1.2f)));
+					InventoryScreen.extractEntityInInventoryFollowsMouse(g, x + 2, y + 2, x + w - 2, y + 48, size, 0.0625f, mouseX, mouseY, m);
 				}
-				g.text(this.font, Text.fit(this.font, o.get("name").getAsString(), w - 6), x + 3, y + 64, t.text(), false);
+				g.text(this.font, Text.fit(this.font, o.get("name").getAsString(), w - 6), x + 3, y + 50, t.text(), false);
 				g.text(this.font, Text.fit(this.font, people ? o.get("role").getAsString() : direction(o.get("x").getAsInt(), o.get("z").getAsInt()), w - 6), x + 3,
-						y + 74, t.secondary(), false);
+						y + 60, t.secondary(), false);
 				drawCardActions(g, actions(o, people), x + 2, x + w - 2, y + CARD_H - 14, mouseX, mouseY, over, t);
 			}
 		}

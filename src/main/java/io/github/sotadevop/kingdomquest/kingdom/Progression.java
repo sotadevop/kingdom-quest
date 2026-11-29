@@ -398,8 +398,23 @@ public final class Progression {
 			new Step(TRAM, "tram_3", 3, "kingdomquest.tram.tram_3", 10, null, null,
 					List.of(tag(ItemTags.PLANKS, "planks", 96), item(Items.LANTERN, 8), item(Items.EMERALD, 32))));
 
+	/**
+	 * The lord's own plot (user, 2026-11-29): his to build on in the inner ward, reserved at its biggest from the start.
+	 * Each level makes it bigger (16, 24, 32, 48 blocks square); the builders only put up its garden wall.
+	 */
+	public static final String LORDPLOT = LordPlot.TRACK;
+	public static final List<Step> LORDPLOT_STEPS = List.of(
+			new Step(LORDPLOT, "lordplot_1", 1, "kingdomquest.lordplot.lordplot_1", 4, adv("story/iron_tools"), "kingdomquest.req.iron_tools",
+					List.of(item(Items.COBBLESTONE, 96), tag(ItemTags.LOGS, "logs", 8), item(Items.EMERALD, 4))),
+			new Step(LORDPLOT, "lordplot_2", 2, "kingdomquest.lordplot.lordplot_2", 7, adv("adventure/trade"), "kingdomquest.req.trade",
+					List.of(item(Items.COBBLESTONE, 160), tag(ItemTags.LOGS, "logs", 8), item(Items.EMERALD, 12))),
+			new Step(LORDPLOT, "lordplot_3", 3, "kingdomquest.lordplot.lordplot_3", 8, adv("story/enter_the_nether"), "kingdomquest.req.nether",
+					List.of(item(Items.STONE_BRICKS, 224), item(Items.LANTERN, 2), item(Items.EMERALD, 24))),
+			new Step(LORDPLOT, "lordplot_4", 4, "kingdomquest.lordplot.lordplot_4", 9, adv("story/enchant_item"), "kingdomquest.req.enchant",
+					List.of(item(Items.STONE_BRICKS, 384), item(Items.LANTERN, 2), item(Items.EMERALD, 48))));
+
 	/** Order the tracks appear in the menu. */
-	public static final List<String> ORDER = List.of(Settlement.MAIN, CELLAR, ROYAL, WALLS, GATE, BARRACKS, GUILD, APIARY, KENNEL, TROPHY, "tavern", "market", "cartographer", "music",
+	public static final List<String> ORDER = List.of(Settlement.MAIN, CELLAR, ROYAL, LORDPLOT, WALLS, GATE, BARRACKS, GUILD, APIARY, KENNEL, TROPHY, "tavern", "market", "cartographer", "music",
 			"workshop", "armorer", "tannery", "archaeology", "mine", DOCK, NETHER, LAIR, ROADS, LAMPS, FARM, STABLES, SMITH, WOOD, LIBRARY, BREWERY,
 			STOREHOUSE, CHURCH, TOWNHALL, GARDEN, MARKETHALL, BELFRY, MONASTERY, POSTERN, TRAM,
 			"mill", "bakery", "herbs", "weaver", "dyehouse", "carpenter", "sawmill", "smelter", "saddler", "tourney", "jail", "quarry", "lumbercamp", "minecamp");
@@ -428,6 +443,7 @@ public final class Progression {
 			case MONASTERY -> MONASTERY_STEPS;
 			case POSTERN -> POSTERN_STEPS;
 			case TRAM -> TRAM_STEPS;
+			case LORDPLOT -> LORDPLOT_STEPS;
 			default -> ADDONS_2.containsKey(track) ? ADDONS_2.get(track) : ADDONS_3.containsKey(track) ? ADDONS_3.get(track) : TRADES.get(track);
 		};
 	}

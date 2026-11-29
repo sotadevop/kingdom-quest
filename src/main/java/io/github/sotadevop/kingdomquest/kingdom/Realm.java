@@ -167,7 +167,7 @@ final class Realm {
 		JsonArray people = new JsonArray();
 		JsonArray animals = new JsonArray();
 		String id = here.id().toString();
-		AABB box = new AABB(here.heart()).inflate(140, 64, 140);
+		AABB box = new AABB(here.heart()).inflate(200, 64, 200);
 		for (KingdomNpc npc : level.getEntitiesOfClass(KingdomNpc.class, box, Entity::isAlive)) {
 			String role = People.role(npc);
 			boolean ours = role.contains(id) || player.getUUID().equals(npc.lord()) && !npc.role().equals("raider");

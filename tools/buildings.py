@@ -1066,15 +1066,15 @@ def woodcutter(style, level):
     return b.b
 
 
-# x0, x1, z0, z1 of the wall ring: about 260 x 200 (user, 2026-11-23: the whole site twice as big, with room for
-# big plots, a big town square, gardens and small squares). The gate is in the middle of the south side (z1).
-WALL = (-123, 137, -100, 100)
+# x0, x1, z0, z1 of the wall ring: about 320 x 250 (user, 2026-11-23: the whole site twice as big; 2026-11-29: a
+# quarter bigger again, laid out like a real castle town). The gate is in the middle of the south side (z1).
+WALL = (-153, 167, -125, 125)
 WALL_SQUARE = WALL
 # The round castle (19.11, founding menu): a ring wall, an ellipse around the same town (centre x, z, half axes),
 # sized so every building stays 9+ blocks inside it; its bottom (z1) is the gate. Round templates are written to
 # <style>_round/ and only for what the shape changes (walls, gate, posterns, roads, lamps); the mod takes a round one
 # where it exists, else the square one (Settlements.template).
-ROUND = (7, 0, 154, 128)
+ROUND = (7, 0, 190, 158)
 SHAPE = ["square"]
 _RING = {}
 
@@ -1250,8 +1250,9 @@ def postern_cells():
         path, _, _ = ring_info()
         anchors = {ring_section(*c) for c in path}
         pick = lambda tx, tz: min(anchors, key=lambda c: (c[0] - tx) ** 2 + (c[1] - tz) ** 2)
-        return {1: pick(x0, 26), 2: pick(x1, 26), 3: pick(-45, z0)}
-    return {1: (x0, 26), 2: (x1, 26), 3: (-45, z0)}
+        return {1: pick(x0, 25), 2: pick(x1, 25), 3: pick(-47, z0)}
+    # on a section's anchor column (x0 + 2 + 4k, z0 + 2 + 4k): with the 2026-11-29 ring they moved from z 26 / x -45
+    return {1: (x0, 25), 2: (x1, 25), 3: (-47, z0)}
 
 
 POSTERN_DIRS = {1: ((-1, 0), (0, 1)), 2: ((1, 0), (0, 1)), 3: ((0, -1), (1, 0))}  # n -> (outward, across)
@@ -1376,40 +1377,40 @@ def walls(style, level):
 ROAD_TRUNKS = [
     # the street hierarchy (user, 2026-11-23): the main street 7 wide (gate - square - castle), side streets 5 wide,
     # lanes to the doors 3 wide (routed below), alleys of 1-2 between houses that stand in pairs. A street is laid
-    # once something on it or beyond it is built; from the town tier (main 8) the whole grid is there
-    ("gate", (4, 10), (8, 100), ("x", 7), None, [("main", 1)]),                 # the main street: square to the gate
+    # once something on it or beyond it is built; from the town tier (main 8) the whole grid is there.
+    # The plan of a real castle town (user, 2026-11-29): the inner ward (Kernburg) behind the keep with its own wall,
+    # the outer ward (Vorburg) on both sides of it with the garrison in the west and the stores in the east, the
+    # town between the keep and the gate. Streets named castle_* carry no town houses and no clear strip.
+    ("gate", (4, 10), (8, 125), ("x", 7), None, [("main", 1)]),                 # the main street: square to the gate
     ("plaza", (-14, 28), (8, 26), ("x", 7), "gate", [("main", 7)]),             # the big town square
-    ("sq_w1", (-36, 7), (15, 19), ("z", 17), "gate", [("main", 8)]),                       # side streets west and east of the square
-    ("sq_w2", (-60, -37), (15, 19), ("z", 17), "sq_w1", [("main", 8)]),
-    ("sq_w3", (-110, -61), (15, 19), ("z", 17), "sq_w2", [("main", 8)]),
-    ("sq_e1", (7, 40), (15, 19), ("z", 17), "gate", [("main", 8)]),
-    ("sq_e2", (41, 72), (15, 19), ("z", 17), "sq_e1", [("main", 8)]),
-    ("sq_e3", (73, 124), (15, 19), ("z", 17), "sq_e2", [("main", 8)]),
-    ("west_n", (-60, -56), (-62, 17), ("x", -58), "sq_w2", [("main", 8)]),                # the two long north-south streets
-    ("west_s", (-60, -56), (17, 92), ("x", -58), "sq_w2", [("main", 8)]),
-    ("east_n", (70, 74), (-62, 17), ("x", 72), "sq_e2", [("main", 8)]),
-    ("east_s", (70, 74), (17, 92), ("x", 72), "sq_e2", [("main", 8)]),
-    ("castle_w", (-25, -23), (-60, 17), ("x", -24), "sq_w1", []),               # lanes past the castle to the north
-    ("castle_e", (37, 39), (-60, 17), ("x", 38), "sq_e1", []),
-    # (the street behind the castle has no western stretch: the church and its churchyard stand there)
-    ("north_c1", (-58, 7), (-62, -58), ("z", -60), "west_n", [("main", 8)]),
-    ("north_c2", (7, 72), (-62, -58), ("z", -60), "east_n", [("main", 8)]),
-    ("north_e", (73, 124), (-62, -58), ("z", -60), "east_n", [("main", 8)]),
-    ("south_w1", (-36, 7), (56, 60), ("z", 58), "gate", [("main", 8)]),                    # the street of the southern quarter
-    ("south_w2", (-58, -37), (56, 60), ("z", 58), "south_w1", [("main", 8)]),
-    ("south_w3", (-110, -59), (56, 60), ("z", 58), "west_s", [("main", 8)]),
-    ("south_e1", (7, 40), (56, 60), ("z", 58), "gate", [("main", 8)]),
-    ("south_e2", (41, 72), (56, 60), ("z", 58), "south_e1", [("main", 8)]),
-    ("south_e3", (73, 124), (56, 60), ("z", 58), "east_s", [("main", 8)]),
-    # small squares where the side streets cross
-    ("place_nw", (-63, -53), (12, 22), ("z", 17), "sq_w2", [("main", 8)]),
-    ("place_ne", (67, 77), (12, 22), ("z", 17), "sq_e2", [("main", 8)]),
-    ("place_sw", (-63, -53), (53, 63), ("z", 58), "west_s", [("main", 8)]),
-    ("place_se", (67, 77), (53, 63), ("z", 58), "east_s", [("main", 8)]),
-    ("place_s", (2, 12), (53, 63), ("x", 7), "gate", [("main", 8)]),
+    ("main_w1", (-47, 7), (15, 19), ("z", 17), "gate", [("main", 8)]),         # the high street through the square
+    ("main_w2", (-88, -48), (15, 19), ("z", 17), "main_w1", [("main", 8)]),
+    ("main_w3", (-143, -89), (15, 19), ("z", 17), "main_w2", [("main", 8)]),
+    ("main_e1", (7, 61), (15, 19), ("z", 17), "gate", [("main", 8)]),
+    ("main_e2", (62, 100), (15, 19), ("z", 17), "main_e1", [("main", 8)]),
+    ("main_e3", (101, 157), (15, 19), ("z", 17), "main_e2", [("main", 8)]),
+    ("town_w", (-60, -56), (17, 110), ("x", -58), "main_w2", [("main", 8)]),    # the two long streets of the town
+    ("town_e", (70, 74), (17, 110), ("x", 72), "main_e2", [("main", 8)]),
+    ("south_w1", (-55, 7), (56, 60), ("z", 58), "gate", [("main", 8)]),        # the crafts street
+    ("south_w2", (-143, -56), (56, 60), ("z", 58), "town_w", [("main", 8)]),
+    ("south_e1", (7, 69), (56, 60), ("z", 58), "gate", [("main", 8)]),
+    ("south_e2", (70, 157), (56, 60), ("z", 58), "town_e", [("main", 8)]),
+    ("south2_w", (-56, 7), (92, 96), ("z", 94), "gate", [("main", 8)]),        # the street near the gate
+    ("south2_e", (7, 70), (92, 96), ("z", 94), "gate", [("main", 8)]),
+    # the outer ward: one street on each side of the inner ward
+    ("castle_outer_w", (-88, -84), (-108, 17), ("x", -86), "main_w2", []),
+    ("castle_outer_e", (96, 100), (-108, 17), ("x", 98), "main_e2", []),
+    # the inner ward: two gates in its south wall, a street across it
+    ("castle_gw", (-47, -43), (-24, 17), ("x", -45), "main_w1", []),
+    ("castle_ge", (57, 61), (-24, 17), ("x", 59), "main_e1", []),
+    ("castle_iw", (-47, -43), (-57, -25), ("x", -45), "castle_gw", []),
+    ("castle_ie", (57, 61), (-57, -25), ("x", 59), "castle_ge", []),
+    ("castle_inner", (-75, 89), (-57, -53), ("z", -55), "castle_iw", []),
 ]
-# a plot kept free for a building of a later wave (the church on the highest hill of a hill town): no lane crosses it
-RESERVED = {"church": (-100, -66, -62, -29)}
+# plots kept free: the church (built in a later wave, on the highest hill of a hill town) and the lord's own plot
+# (user, 2026-11-29: his to build on, reserved at its biggest from the start, never touched by the builders). No lane
+# crosses them and no town house stands on them.
+RESERVED = {"church": (-121, 64, -83, 101), "lord": (-20, -108, 27, -61)}
 # the streets a building keeps 3 blocks of clear ground from (main and side streets; not lanes, alleys or the square)
 WIDE_STREETS = {t[0] for t in ROAD_TRUNKS if not t[0].startswith(("castle_", "plaza", "place_"))}
 # places without a door that still need a way to them: track -> [(level, (x, z))], in the frame of the templates
@@ -1418,17 +1419,54 @@ ROAD_GOALS = {
     "smith": [(1, (-12, 10))], "wood": [(1, (-31, 20))], "farm": [(1, (26, 11)), (1, (20, 5)), (2, (39, 10))],
     "stables": [(1, (47, 25))], "apiary": [(1, (52, 11))], "kennel": [(1, (52, 22))], "lair": [(1, (9, -23))],
     "cellar": [(1, (3, 11))], "garden": [(1, (79, -75))], "markethall": [(1, (-13, 2))],
-    "postern": [(1, (-120, 26)), (2, (134, 26)), (3, (-45, -97))],
+    "postern": [(1, (-150, 25)), (2, (164, 25)), (3, (-47, -122))],
+    "lordplot": [(1, (3, -60))],   # the gate of the lord's plot, in the middle of its south side at every size
 }
 # Where each track's plot lies in the big site: a move of the whole track (all levels) from where its templates draw
-# it (after the spacing moves of build_jobs). The one source of truth for the layout: written to
+# it (after the spacing moves of build_jobs). Laid out anew on 2026-11-29 as a real castle town (see ROAD_TRUNKS). The one source of truth for the layout: written to
 # kingdomquest/layout.json, from which the mod places workers, trophies, pets and the rest (see Layout.java).
 RELOCATE = {
-    "lair": (-2, -46), "royal": (23, -41), "music": (-47, -51), "cartographer": (39, -57), "guild": (-25, -29),
-    "library": (-18, -18), "smith": (-21, 0), "nether": (-52, -13), "trophy": (-45, -13), "wood": (-56, 8),
-    "workshop": (-58, 37), "brewery": (-19, 4), "armorer": (-25, 29), "tavern": (23, -25), "market": (6, 0),
-    "farm": (60, -20), "apiary": (63, -22), "mine": (50, -3), "kennel": (37, -11), "stables": (43, 5),
-    "archaeology": (51, 7), "barracks": (10, 32), "tannery": (19, 29),
+    "church": (-21, 130),
+    "apiary": (-71, 64),
+    "archaeology": (47, -111),
+    "armorer": (-78, -141),
+    "bakery": (139, 75),
+    "barracks": (-130, -137),
+    "belfry": (-57, -1),
+    "brewery": (-55, -34),
+    "carpenter": (-78, 111),
+    "cartographer": (-17, -57),
+    "dyehouse": (55, 151),
+    "farm": (-72, 66),
+    "garden": (-30, -11),
+    "guild": (-45, -26),
+    "herbs": (210, -145),
+    "jail": (-144, -123),
+    "kennel": (-151, -83),
+    "lair": (67, -65),
+    "library": (-38, -98),
+    "market": (-8, 19),
+    "markethall": (-24, 41),
+    "mill": (160, 32),
+    "mine": (-182, -29),
+    "monastery": (3, 118),
+    "music": (-7, -76),
+    "nether": (188, -91),
+    "royal": (-71, -39),
+    "saddler": (-149, -121),
+    "sawmill": (-102, 111),
+    "smelter": (36, -162),
+    "smith": (-85, -88),
+    "stables": (-178, -113),
+    "storehouse": (140, -169),
+    "tannery": (9, 29),
+    "tavern": (28, 49),
+    "tourney": (-111, -33),
+    "townhall": (-17, 32),
+    "trophy": (-37, -91),
+    "weaver": (136, 111),
+    "wood": (-106, -48),
+    "workshop": (151, -101),
 }
 ROAD_PLAN = {}   # style -> the plan of that style's roads
 SEGS_OF = {}     # blocks dict id -> {pos: [segment index, ...]}
@@ -1524,6 +1562,10 @@ def add_town_houses(style, jobs):
                 blocks, r = town_house(style, (a // 9 + k) % 4, side, a, edge)
                 cells = {(x, z) for x in range(r[0], r[2] + 1) for z in range(r[1], r[3] + 1)}
                 inside = wx0 + 12 <= r[0] and r[2] <= wx1 - 12 and wz0 + 12 <= r[1] and r[3] <= wz1 - 12
+                # the town houses are the same in a round castle: they stay 9 inside its ring too
+                rcx, rcz, ra, rb = ROUND
+                inside = inside and all(((qx - rcx) / (ra - 9)) ** 2 + ((qz - rcz) / (rb - 9)) ** 2 <= 1
+                                        for qx in (r[0], r[2]) for qz in (r[1], r[3]))
                 if inside and not cells & taken and not cells & streets:
                     cx, cz = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
                     spots.append((abs(cx - HEART[0]) + abs(cz - HEART[2]), n, blocks, r))
@@ -2083,8 +2125,120 @@ def stone_walls(style, level):
                     if (x, z) in ring_set or (x, z) in inner:
                         for y in range(H + 1, H + 4):
                             b.b.pop((x, y, z), None)
+    inner_ward_wall(b, style, level)
     b.anchor = None
     mark_plugs(b, plugs, 1)
+    return b.b
+
+
+# The inner ward (Kernburg, user 2026-11-29: laid out like a real castle): the lord's own part behind the keep, with
+# his house, his plot, the garden, the library and the great hall's trophies, closed off by a wall of its own with two
+# gates toward the town. It comes with the stone wall; on its north side lies the strip between the two walls (the
+# Zwinger) with the tram.
+INNER_WARD = (-78, 92, -112, -24)     # x0, x1, z0, z1 of the wall line
+INNER_GATES = (-45, 59)               # middle of each gate in the south side, 5 wide
+INNER_H = 4
+
+
+def inner_ward_wall(b, style, level):
+    WM = WALLMAT[style]
+    main, alt, crack, top = WM["main"], WM["alt"], WM["crack"], WM["top"]
+    POST = dict(up="true", north="none", south="none", east="none", west="none", waterlogged="false")
+    x0, x1, z0, z1 = INNER_WARD
+
+    def mat(x, y, z):
+        h = (x * 73856093 ^ y * 19349663 ^ z * 83492791) % 20
+        return alt if h < 3 else crack if h < 5 else main
+
+    ring = [(x, z) for x in range(x0, x1 + 1) for z in (z0, z1)] + [(x, z) for z in range(z0 + 1, z1) for x in (x0, x1)]
+    for x, z in ring:
+        gate = z == z1 and min(abs(x - g) for g in INNER_GATES) <= 2
+        post = z == z1 and min(abs(x - g) for g in INNER_GATES) == 3
+        b.anchor = (min(x1, x0 + (x - x0) // 4 * 4 + 2), z) if z in (z0, z1) else (x, min(z1, z0 + (z - z0) // 4 * 4 + 2))
+        for y in range(-4, -1):
+            b.put(x, y, z, main)
+        if not gate:
+            b.put(x, -1, z, "cobblestone")
+        lo = INNER_H - 1 if gate else 0               # a gate: open three high, the wall goes on over it
+        for y in range(lo, INNER_H):
+            b.put(x, y, z, main if gate or post else mat(x, y, z))
+        if post:                                      # the gate's posts stand a block higher, a lantern on each
+            b.put(x, INNER_H, z, main)
+            b.put(x, INNER_H + 1, z, "lantern", hanging="false", waterlogged="false")
+        elif (x + z) % 2 == 0:
+            if WM.get("merlon"):
+                b.put(x, INNER_H, z, WM["merlon"])
+            else:
+                b.put(x, INNER_H, z, top, **POST)
+    if level >= 4:
+        # the last wall level: a turret on each corner of the inner ward, its banner in the kingdom's colour
+        for cx, cz in ((x0, z0), (x1, z0), (x0, z1), (x1, z1)):
+            b.anchor = (cx, cz)
+            for x in range(cx - 1, cx + 2):
+                for z in range(cz - 1, cz + 2):
+                    for y in range(-4, INNER_H + 3):
+                        b.put(x, y, z, main if y < INNER_H + 2 else main)
+                    if (x + z) % 2 == 0:
+                        b.put(x, INNER_H + 3, z, top, **POST)
+            b.put(cx, INNER_H + 3, cz, "{color}_banner", rotation="0")
+
+
+# The lord's own plot (user, 2026-11-29): his to build on, in the inner ward north of the inner street. Bought and
+# made bigger like an add-on; each level is only the garden wall around it (two blocks of the region's stone with a
+# wall block on top, a wooden gate in the middle of the south side). The builders never touch what is inside.
+LORD_PLOT = {1: (-4, -76, 11, -61), 2: (-8, -84, 15, -61), 3: (-12, -92, 19, -61), 4: (-20, -108, 27, -61)}
+LORD_GATE = (3, 4)
+
+
+def lord_ring(level):
+    x0, z0, x1, z1 = LORD_PLOT[level]
+    return [(x, z) for x in range(x0, x1 + 1) for z in (z0, z1)] + [(x, z) for z in range(z0 + 1, z1) for x in (x0, x1)]
+
+
+def lord_pieces(level):
+    """The ground a level of the lord's plot adds (x0, z0, x1, z1 rects): its job levels and clears only that, never
+    what he already had."""
+    x0, z0, x1, z1 = LORD_PLOT[level]
+    if level == 1:
+        return [(x0, z0, x1, z1)]
+    a0, c0, a1, c1 = LORD_PLOT[level - 1]
+    return [(x0, z0, a0 - 1, z1), (a1 + 1, z0, x1, z1), (a0, z0, a1, c0 - 1)]
+
+
+def lord_plot(style, level):
+    b = B()
+    WM = WALLMAT[style]
+    main, alt, top = WM["main"], WM["alt"], WM["top"]
+    wood = STYLES[style]["wood"]
+    POST = dict(up="true", north="none", south="none", east="none", west="none", waterlogged="false")
+    x0, z0, x1, z1 = LORD_PLOT[level]
+    ring = lord_ring(level)
+    for x, z in ring:
+        gate = z == z1 and x in LORD_GATE
+        post = z == z1 and x in (LORD_GATE[0] - 1, LORD_GATE[1] + 1)
+        b.put(x, -1, z, main)
+        if gate:
+            b.put(x, 0, z, wood + "_fence_gate", facing="south", in_wall="false", open="false", powered="false")
+            b.put(x, 1, z, "air")
+            b.put(x, 2, z, "air")
+            continue
+        h = (x * 73856093 ^ z * 83492791) % 7
+        for y in (0, 1):
+            b.put(x, y, z, alt if h == 0 else main)
+        if post:
+            b.put(x, 2, z, main)
+            b.put(x, 3, z, "lantern", hanging="false", waterlogged="false")
+        else:
+            b.put(x, 2, z, top, **POST)
+    # the smaller walls before it go: their cells are inside the plot now
+    have = set(ring)
+    for lv in range(1, level):
+        for x, z in lord_ring(lv):
+            if (x, z) not in have:
+                for y in (0, 1, 2, 3):
+                    b.put(x, y, z, "air")
+                have.add((x, z))
+    b.anchor = None
     return b.b
 
 
@@ -6461,7 +6615,7 @@ def tourney(style, level):
 # (west, east, south-east). They look like real workings (stone heaps, a crane, log stacks, a shaft head with ore
 # carts) but take nothing from the land: their output is worked out like any producer's. Each heap or rig stands on
 # the ground at its own middle (follows the land). Kept in step with the workers' spots in Workers.java.
-OUTPOSTS = {"quarry": (-205, 0), "lumbercamp": (205, -18), "minecamp": (205, 40)}
+OUTPOSTS = {"quarry": (-250, 0), "lumbercamp": (264, -18), "minecamp": (264, 40)}
 
 
 def outpost(style, name, level):
@@ -6820,6 +6974,8 @@ def greenery(jobs, shape):
     try:
         path, ring, inside = ring_info()
         taken = set(ring) | set(tram_loop()[0])
+        lx0, lz0, lx1, lz1 = RESERVED["lord"]     # nothing grows in the lord's own plot: it is his to build on
+        taken |= {(x, z) for x in range(lx0, lx1 + 1) for z in range(lz0, lz1 + 1)}
         for style, name, blocks, *_ in jobs:
             if name.startswith("tent_") or track_of(name) == "tram":
                 continue
@@ -6882,6 +7038,9 @@ def write_layout(jobs, plots, round_jobs=()):
          "plots": {k: v for k, v in sorted(union.items())}, "keep": keep,
          "square": [plaza[1][0], plaza[2][0], plaza[1][1], plaza[2][1]],
          "reserved": {k: list(v) for k, v in RESERVED.items()},
+         # the lord's own plot per level (x0, z0, x1, z1, its gate in the middle of the south side) and the inner ward
+         "lordplot": {str(lv): list(r) for lv, r in LORD_PLOT.items()},
+         "inner": list(INNER_WARD), "inner_gates": list(INNER_GATES),
          # levelled with the plateau outside the walls: the tournament field
          "outside": {},
          # the town houses of the main track per style: x0, z0, x1, z1 (each set on the graded land, only where it is flat)
@@ -7012,6 +7171,10 @@ def build_jobs(styles=None):
                 reg[id(nb)] = {(x + d[0], y, z + d[1]): v for (x, y, z), v in reg[id(blocks)].items()}
         if id(blocks) in FOLLOW:
             FOLLOW.add(id(nb))
+        if id(blocks) in SEGDEF_OF:
+            SEGDEF_OF[id(nb)] = SEGDEF_OF[id(blocks)]
+        if id(blocks) in FILL_OF:      # the storehouse's goods move with it (it moved in the 2026-11-29 layout)
+            FILL_OF[id(nb)] = [(f[0] + d[0], f[1], f[2] + d[1]) + tuple(f[3:]) for f in FILL_OF[id(blocks)]]
         st = None if storage is None else (storage[0] + d[0], storage[1], storage[2] + d[1])
         an = None if animals is None else [[a[0], a[1] + d[0], a[2], a[3] + d[1]] for a in animals]
         return (style, name, nb, seconds, st, an) + tuple(j[6:])
@@ -7088,6 +7251,8 @@ def build_jobs(styles=None):
         jobs.append((style, "tourney_1", lists_yard(style, 1), 300, None, None))
         for level in (1, 2):
             jobs.append((style, f"jail_{level}", jail(style, level), 300, None, None))
+        for level in (1, 2, 3, 4):
+            jobs.append((style, f"lordplot_{level}", lord_plot(style, level), 60 + 30 * level, None, None))
         for name in OUTPOSTS:
             for level in (1, 2):
                 jobs.append((style, f"{name}_{level}", outpost(style, name, level), 300 + 120 * level, None, None))
@@ -7125,7 +7290,7 @@ def build_jobs(styles=None):
     def apron(name):
         # the land is shaped by the site's grading plan at the founding (Grade.java): a building only clears a flat margin
         # of 3 around its plot (plants, a tree grown since); walls, roads and lamps follow the graded land
-        return 0 if name.startswith(("road_", "lamp_", "wall_")) else 3
+        return 0 if name.startswith(("road_", "lamp_", "wall_", "lordplot_")) else 3
     return [j if len(j) == 7 else j + (apron(j[1]),) for j in jobs]
 
 
@@ -7154,7 +7319,10 @@ if __name__ == "__main__":
     for style, name, blocks, seconds, storage, animals, apron in jobs + round_jobs:
         os.makedirs(os.path.join(OUT, style), exist_ok=True)
         with open(os.path.join(OUT, style, f"{name}.json"), "w") as f:
-            j = to_json(blocks, seconds, storage, animals, None if name.startswith("tent_") else plots.get((style, track_of(name))))
+            pads = None if name.startswith("tent_") else plots.get((style, track_of(name)))
+            if track_of(name) == "lordplot":
+                pads = lord_pieces(int(name.rsplit("_", 1)[1]))   # never the part he already has
+            j = to_json(blocks, seconds, storage, animals, pads)
             if apron:
                 j["apron"] = apron
             json.dump(j, f, separators=(",", ":"))

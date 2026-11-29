@@ -272,6 +272,8 @@ public final class FieldTest {
 		check(level, s, base, "tent_1", (System.nanoTime() - t) / 1_000_000, problems, dir, sc.name(), destroyedBefore);
 		s = countryRoad(server, level, s);
 		boolean lordChanged = false;
+		List<BlockPos> plotMarks = null; // what the lord built in his own plot: it must outlive every later job
+		plotGoneBy = null;
 		Set<String> skipped = new HashSet<>();
 		int guard = 0;
 		while (guard++ < 400) {
@@ -305,6 +307,10 @@ public final class FieldTest {
 					continue;
 				}
 				progressed = true;
+				if (LordPlot.TRACK.equals(track) && step.level() == 1) {
+					plotMarks = plotMark(level, s);
+				}
+				plotWatch(level, plotMarks, track + "_" + step.level());
 				blame(level, s, track + "_" + step.level(), destroyedBefore, problems);
 				watchDoors(level, s, track + "_" + step.level());
 			}
@@ -329,12 +335,14 @@ public final class FieldTest {
 				break;
 			}
 			blame(level, s, main.building(), destroyedBefore, problems);
+			plotWatch(level, plotMarks, main.building());
 			watchDoors(level, s, main.building());
 			check(level, s, base, main.building(), (System.nanoTime() - t2) / 1_000_000, problems, dir, sc.name(), destroyedBefore);
 			KingdomQuest.LOG.info("Field test {}: {} built and checked", sc.name(), main.building());
 			write(dir);
 		}
 		check(level, s, base, "final", 0, problems, dir, sc.name(), destroyedBefore);
+		plotCheck(level, s, plotMarks, problems);
 		roadIntact(level, s, problems);
 		gateReport(level, s, base);
 		problems.addAll(Storehouse.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
@@ -557,6 +565,63 @@ public final class FieldTest {
 		}
 	}
 
+	/**
+	 * The lord's own plot (user, 2026-11-29): right after its first level he "builds" in it (earth with a plank on top,
+	 * inside the wall and on the wall's inner side); every later job, the plot's own upgrades, the land shaping and the
+	 * planting must leave it.
+	 */
+	private static List<BlockPos> plotMark(ServerLevel level, Settlement s) {
+		Rotation r = Rotation.values()[s.rotation()];
+		int[] p = io.github.sotadevop.kingdomquest.building.Layout.lordPlot(1);
+		List<BlockPos> out = new ArrayList<>();
+		for (int[] c : new int[][] {{(p[0] + p[2]) / 2, (p[1] + p[3]) / 2}, {p[0] + 1, p[1] + 1}, {p[2] - 1, p[3] - 2}}) {
+			BlockPos col = s.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, c[0], 0, c[1]));
+			BlockPos top = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, col);
+			level.setBlock(top, Blocks.DIRT.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+			level.setBlock(top.above(), Blocks.OAK_PLANKS.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+			out.add(top);
+		}
+		return out;
+	}
+
+	/** The first job after which one of the lord's blocks was gone. */
+	private static String plotGoneBy;
+
+	private static void plotWatch(ServerLevel level, List<BlockPos> marks, String job) {
+		if (marks == null || plotGoneBy != null) {
+			return;
+		}
+		for (BlockPos m : marks) {
+			if (!level.getBlockState(m).is(Blocks.DIRT) || !level.getBlockState(m.above()).is(Blocks.OAK_PLANKS)) {
+				plotGoneBy = job;
+				return;
+			}
+		}
+	}
+
+	private static void plotCheck(ServerLevel level, Settlement s, List<BlockPos> marks, List<String> problems) {
+		if (marks == null) {
+			REPORT.append("Lord's plot: never built.\n\n");
+			problems.add("lord's plot was never built");
+			return;
+		}
+		int gone = 0;
+		StringBuilder what = new StringBuilder();
+		for (BlockPos m : marks) {
+			if (!level.getBlockState(m).is(Blocks.DIRT) || !level.getBlockState(m.above()).is(Blocks.OAK_PLANKS)) {
+				gone++;
+				BlockPos rel = m.subtract(s.heart());
+				what.append(" [").append(rel.toShortString()).append(": ").append(level.getBlockState(m).getBlock().getDescriptionId())
+						.append(" / ").append(level.getBlockState(m.above()).getBlock().getDescriptionId()).append("]");
+			}
+		}
+		REPORT.append("Lord's plot: level ").append(s.level(LordPlot.TRACK)).append(", ").append(marks.size() - gone).append(" of ")
+				.append(marks.size()).append(" of his blocks still there after every later job.\n\n");
+		if (gone > 0) {
+			problems.add("lord's plot: " + gone + " of his " + marks.size() + " blocks were removed by later work (first gone after " + plotGoneBy + ")" + what);
+		}
+	}
+
 	/** Whether the country road built after the tent is still there at the end: cells near the castle without road. */
 	private static void roadIntact(ServerLevel level, Settlement s, List<String> problems) {
 		int cells = 0, gone = 0;
@@ -567,8 +632,8 @@ public final class FieldTest {
 				boolean road = false;
 				for (int dy = -1; dy <= 2 && !road; dy++) {
 					BlockState st = level.getBlockState(p.above(dy));
-					road = st.is(Blocks.DIRT_PATH) || st.is(Blocks.GRAVEL) || st.is(Blocks.COBBLESTONE) || st.is(Blocks.MOSSY_COBBLESTONE)
-							|| st.is(Blocks.STONE_BRICKS) || st.is(Blocks.CRACKED_STONE_BRICKS) || st.is(Blocks.STONE_BRICK_SLAB) || st.is(Blocks.COARSE_DIRT);
+					road = st.is(Blocks.DIRT_PATH) || RoadLink.roadStone(st) || st.is(net.minecraft.tags.BlockTags.SLABS)
+							|| st.is(net.minecraft.tags.BlockTags.STAIRS);
 				}
 				if (!road) {
 					gone++;

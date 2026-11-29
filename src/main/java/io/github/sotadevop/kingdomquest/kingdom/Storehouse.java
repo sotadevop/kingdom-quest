@@ -113,6 +113,10 @@ public final class Storehouse {
 				return InteractionResult.PASS;
 			}
 			Settlement s = atLedger(sp.level().getServer(), hit.getBlockPos());
+			if (s == null && !level.getBlockState(hit.getBlockPos()).getValue(LecternBlock.HAS_BOOK)) {
+				// a lectern without a book in the lord's own plot opens his stores too (user, 2026-11-29)
+				s = LordPlot.ledger(sp, hit.getBlockPos());
+			}
 			if (s == null) {
 				return InteractionResult.PASS;
 			}
