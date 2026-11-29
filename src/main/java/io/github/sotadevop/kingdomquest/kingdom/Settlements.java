@@ -2520,6 +2520,20 @@ public final class Settlements {
 			String jt = s.jobTrack();
 			if (jt.equals(Progression.WALLS) || jt.equals(Progression.GATE) || jt.equals(Progression.POSTERN)) {
 				grade.claimAll();
+			} else if (jt.equals(LordPlot.TRACK)) {
+				// the lord's plot: the whole new piece is levelled before its wall goes up (the part he had already
+				// bought is his and stays as it is)
+				int lv = Integer.parseInt(s.job().substring(s.job().lastIndexOf('_') + 1));
+				int[] r = io.github.sotadevop.kingdomquest.building.Layout.lordPlot(lv);
+				Rotation rot = Rotation.values()[s.rotation()];
+				List<Long> claimCols = new ArrayList<>();
+				for (int x = r[0]; x <= r[2]; x++) {
+					for (int z = r[1]; z <= r[3]; z++) {
+						BlockPos w = s.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(rot, x, 0, z));
+						claimCols.add(BlockPos.asLong(w.getX(), 0, w.getZ()));
+					}
+				}
+				grade.claim(claimCols, 3);
 			} else {
 				List<Long> claimCols = new ArrayList<>(columns.size());
 				for (SiteWork.Column c : columns) {

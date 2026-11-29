@@ -588,15 +588,19 @@ public final class FieldTest {
 			return;
 		}
 		int gone = 0;
+		StringBuilder what = new StringBuilder();
 		for (BlockPos m : marks) {
 			if (!level.getBlockState(m).is(Blocks.DIRT) || !level.getBlockState(m.above()).is(Blocks.OAK_PLANKS)) {
 				gone++;
+				BlockPos rel = m.subtract(s.heart());
+				what.append(" [").append(rel.toShortString()).append(": ").append(level.getBlockState(m).getBlock().getDescriptionId())
+						.append(" / ").append(level.getBlockState(m.above()).getBlock().getDescriptionId()).append("]");
 			}
 		}
 		REPORT.append("Lord's plot: level ").append(s.level(LordPlot.TRACK)).append(", ").append(marks.size() - gone).append(" of ")
 				.append(marks.size()).append(" of his blocks still there after every later job.\n\n");
 		if (gone > 0) {
-			problems.add("lord's plot: " + gone + " of his " + marks.size() + " blocks were removed by later work");
+			problems.add("lord's plot: " + gone + " of his " + marks.size() + " blocks were removed by later work" + what);
 		}
 	}
 

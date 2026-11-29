@@ -7164,6 +7164,10 @@ def build_jobs(styles=None):
                 reg[id(nb)] = {(x + d[0], y, z + d[1]): v for (x, y, z), v in reg[id(blocks)].items()}
         if id(blocks) in FOLLOW:
             FOLLOW.add(id(nb))
+        if id(blocks) in SEGDEF_OF:
+            SEGDEF_OF[id(nb)] = SEGDEF_OF[id(blocks)]
+        if id(blocks) in FILL_OF:      # the storehouse's goods move with it (it moved in the 2026-11-29 layout)
+            FILL_OF[id(nb)] = [(f[0] + d[0], f[1], f[2] + d[1]) + tuple(f[3:]) for f in FILL_OF[id(blocks)]]
         st = None if storage is None else (storage[0] + d[0], storage[1], storage[2] + d[1])
         an = None if animals is None else [[a[0], a[1] + d[0], a[2], a[3] + d[1]] for a in animals]
         return (style, name, nb, seconds, st, an) + tuple(j[6:])
