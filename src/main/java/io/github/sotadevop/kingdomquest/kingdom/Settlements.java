@@ -2558,8 +2558,10 @@ public final class Settlements {
 			if (moat.contains(BlockPos.asLong(s.heart().getX() + c.dx(), 0, s.heart().getZ() + c.dz()))) {
 				continue; // the moat is nobody's building ground: never levelled, never filled
 			}
-			if (LordPlot.protects(s, s.heart().offset(c.dx(), 0, c.dz()))) {
-				continue; // the lord's own plot: his ground, never worked by the builders (user, 2026-11-29)
+			BlockPos plotCol = s.heart().offset(c.dx(), 0, c.dz());
+			if (LordPlot.TRACK.equals(s.jobTrack()) ? LordPlot.owned(s, plotCol) : LordPlot.protects(s, plotCol)) {
+				continue; // the lord's own plot: his ground, never worked by the builders (user, 2026-11-29); only a new
+							// piece of it is cleared and levelled when he buys it
 			}
 			Integer h = houseGround.get(BlockPos.asLong(c.dx(), 0, c.dz()));
 			if (h != null && h == Integer.MIN_VALUE) {

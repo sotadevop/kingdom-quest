@@ -1250,8 +1250,9 @@ def postern_cells():
         path, _, _ = ring_info()
         anchors = {ring_section(*c) for c in path}
         pick = lambda tx, tz: min(anchors, key=lambda c: (c[0] - tx) ** 2 + (c[1] - tz) ** 2)
-        return {1: pick(x0, 26), 2: pick(x1, 26), 3: pick(-45, z0)}
-    return {1: (x0, 26), 2: (x1, 26), 3: (-45, z0)}
+        return {1: pick(x0, 25), 2: pick(x1, 25), 3: pick(-47, z0)}
+    # on a section's anchor column (x0 + 2 + 4k, z0 + 2 + 4k): with the 2026-11-29 ring they moved from z 26 / x -45
+    return {1: (x0, 25), 2: (x1, 25), 3: (-47, z0)}
 
 
 POSTERN_DIRS = {1: ((-1, 0), (0, 1)), 2: ((1, 0), (0, 1)), 3: ((0, -1), (1, 0))}  # n -> (outward, across)
@@ -1418,7 +1419,7 @@ ROAD_GOALS = {
     "smith": [(1, (-12, 10))], "wood": [(1, (-31, 20))], "farm": [(1, (26, 11)), (1, (20, 5)), (2, (39, 10))],
     "stables": [(1, (47, 25))], "apiary": [(1, (52, 11))], "kennel": [(1, (52, 22))], "lair": [(1, (9, -23))],
     "cellar": [(1, (3, 11))], "garden": [(1, (79, -75))], "markethall": [(1, (-13, 2))],
-    "postern": [(1, (-150, 26)), (2, (164, 26)), (3, (-45, -122))],
+    "postern": [(1, (-150, 25)), (2, (164, 25)), (3, (-47, -122))],
     "lordplot": [(1, (3, -60))],   # the gate of the lord's plot, in the middle of its south side at every size
 }
 # Where each track's plot lies in the big site: a move of the whole track (all levels) from where its templates draw
@@ -2194,10 +2195,18 @@ def lord_ring(level):
     return [(x, z) for x in range(x0, x1 + 1) for z in (z0, z1)] + [(x, z) for z in range(z0 + 1, z1) for x in (x0, x1)]
 
 
+def lord_pieces(level):
+    """The ground a level of the lord's plot adds (x0, z0, x1, z1 rects): its job levels and clears only that, never
+    what he already had."""
+    x0, z0, x1, z1 = LORD_PLOT[level]
+    if level == 1:
+        return [(x0, z0, x1, z1)]
+    a0, c0, a1, c1 = LORD_PLOT[level - 1]
+    return [(x0, z0, a0 - 1, z1), (a1 + 1, z0, x1, z1), (a0, z0, a1, c0 - 1)]
+
+
 def lord_plot(style, level):
     b = B()
-    FOLLOW.add(id(b.b))
-    ANCHORS_OF[id(b.b)] = b.anchors
     WM = WALLMAT[style]
     main, alt, top = WM["main"], WM["alt"], WM["top"]
     wood = STYLES[style]["wood"]
@@ -2205,7 +2214,6 @@ def lord_plot(style, level):
     x0, z0, x1, z1 = LORD_PLOT[level]
     ring = lord_ring(level)
     for x, z in ring:
-        b.anchor = (min(x1, x0 + (x - x0) // 4 * 4 + 2), z) if z in (z0, z1) else (x, min(z1, z0 + (z - z0) // 4 * 4 + 2))
         gate = z == z1 and x in LORD_GATE
         post = z == z1 and x in (LORD_GATE[0] - 1, LORD_GATE[1] + 1)
         b.put(x, -1, z, main)
@@ -2227,7 +2235,6 @@ def lord_plot(style, level):
     for lv in range(1, level):
         for x, z in lord_ring(lv):
             if (x, z) not in have:
-                b.anchor = (x, z)
                 for y in (0, 1, 2, 3):
                     b.put(x, y, z, "air")
                 have.add((x, z))
@@ -7312,7 +7319,10 @@ if __name__ == "__main__":
     for style, name, blocks, seconds, storage, animals, apron in jobs + round_jobs:
         os.makedirs(os.path.join(OUT, style), exist_ok=True)
         with open(os.path.join(OUT, style, f"{name}.json"), "w") as f:
-            j = to_json(blocks, seconds, storage, animals, None if name.startswith("tent_") else plots.get((style, track_of(name))))
+            pads = None if name.startswith("tent_") else plots.get((style, track_of(name)))
+            if track_of(name) == "lordplot":
+                pads = lord_pieces(int(name.rsplit("_", 1)[1]))   # never the part he already has
+            j = to_json(blocks, seconds, storage, animals, pads)
             if apron:
                 j["apron"] = apron
             json.dump(j, f, separators=(",", ":"))
