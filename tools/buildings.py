@@ -3488,6 +3488,9 @@ def barracks(style, level):
         b.put(x0 + 1, 1, z0 + 3, "chest", facing="east", type="single", waterlogged="false")
         for x in (x0 + 2, x1 - 2):          # under the eave, clear of the lanterns
             wall_banner(b, x, 3, z0 - 1, "north")
+    if level >= 4:  # the diamond guard's armoury: an anvil and a blast furnace by the smithing table
+        b.put(x1 - 1, 1, z0 + 4, "anvil", facing="north")
+        b.put(x1 - 2, 1, z0 + 1, "blast_furnace", facing="south", lit="false")
     furnish(b, style, "barracks", x0, z0, x1, z1)
     return b.b
 
@@ -7052,6 +7055,7 @@ def build_jobs(styles=None):
             jobs.append((style, f"kennel_{level}", kennel(style, level), 120, None, None))
         jobs.append((style, "cellar_3", secret_vault(style, 3), 200, CELLAR_STORE, None))
         jobs.append((style, "barracks_3", barracks(style, 3), 260, BARRACKS_STORE, None))
+        jobs.append((style, "barracks_4", barracks(style, 4), 200, BARRACKS_STORE, None))
         for level in (4, 5, 6):
             jobs.append((style, f"guild_{level}", guild_level(style, level), 220, GUILD_STORE, None))
         for level in (1, 2):

@@ -118,7 +118,9 @@ final class MoatDress {
 				riser |= band.containsKey(n) && top(level, x + dir.getStepX(), z + dir.getStepZ()) == top + 1;
 			}
 			pos.set(x, top + 1, z);
-			if (riser && level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir() && turf(level.getBlockState(pos.below()))) {
+			// only on natural ground: the builders' turf stays as laid (the field test counted it as destroyed)
+			if (riser && !built.contains(BlockPos.asLong(x, top, z)) && level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir()
+					&& turf(level.getBlockState(pos.below()))) {
 				level.setBlock(pos.below(), SiteWork.subsoil(surface), Block.UPDATE_CLIENTS);
 				level.setBlock(pos, turfBlock, Block.UPDATE_CLIENTS);
 			}

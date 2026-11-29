@@ -1380,6 +1380,33 @@ public final class Settlements {
 		return hi - lo > 8 ? Integer.MAX_VALUE : hi - lo;
 	}
 
+	/**
+	 * A camp out in the land stands on what is there: under any of its blocks hanging over a dip, posts (logs,
+	 * fences, walls) are carried down, anything else gets earth below, to the ground (at most 12).
+	 */
+	private static void groundOutpost(ServerLevel level, List<Long> mine, Set<Long> built) {
+		BlockState earth = SiteWork.subsoil(SiteWork.surface(level, BlockPos.of(mine.isEmpty() ? 0L : mine.get(0))));
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		for (long l : mine) {
+			BlockPos at = BlockPos.of(l);
+			BlockState st = level.getBlockState(at);
+			if (st.isAir() || !st.isSolid() && !(st.getBlock() instanceof net.minecraft.world.level.block.FenceBlock)
+					&& !(st.getBlock() instanceof net.minecraft.world.level.block.WallBlock)) {
+				continue;
+			}
+			p.set(at.getX(), at.getY() - 1, at.getZ());
+			if (built.contains(p.asLong()) || !level.getBlockState(p).canBeReplaced()) {
+				continue; // carried already
+			}
+			boolean post = st.is(net.minecraft.tags.BlockTags.LOGS) || st.getBlock() instanceof net.minecraft.world.level.block.FenceBlock
+					|| st.getBlock() instanceof net.minecraft.world.level.block.WallBlock;
+			for (int i = 0; i < 12 && p.getY() > level.getMinY() && level.getBlockState(p).canBeReplaced(); i++) {
+				level.setBlock(p, post ? st : earth, Block.UPDATE_CLIENTS);
+				p.move(0, -1, 0);
+			}
+		}
+	}
+
 	/** Whether a camp's ground is mostly water (5 x 5 samples over 17 x 17). */
 	private static boolean wet(ServerLevel level, BlockPos c) {
 		int wet = 0;
@@ -2357,6 +2384,7 @@ public final class Settlements {
 		WorldMap.tick(server);
 		boolean produce = server.getTickCount() % Production.INTERVAL == 0;
 		boolean people = server.getTickCount() % 200 == 0;
+		KingdomAdvancements.tick(server, new ArrayList<>(all(server)));
 		for (Settlement s : all(server)) {
 			if (people && s.level(Progression.DOCK) > 0 && s.level("dock_set") == 0 && s.job().isEmpty() && server.overworld().isLoaded(s.heart())) {
 				removeStrayDock(server, s);
@@ -2373,6 +2401,12 @@ public final class Settlements {
 				continue;
 			}
 			rebuildTick(server, s);
+			if (people && s.job().isEmpty() && s.level("road_stairs") == 0 && RoadLink.tier(s) >= 2) {
+				// roads laid before the best roads got stairs are laid again once (user, 2026-11-29: fix everything)
+				RoadLink.upgradeAll(server, s);
+				putState(server, s.withLevel("road_stairs", 1));
+				continue;
+			}
 			if (people && s.job().isEmpty() && s.level("moat_dressed") == 0 && s.level(Progression.GATE) >= 3 && server.overworld().isLoaded(s.heart())
 					&& !moatColumns(s).isEmpty()) {
 				// moats dug before they were grown over get their plants once (user, 2026-11-26)
@@ -2608,6 +2642,9 @@ public final class Settlements {
 			nowBuilt.addAll(built);
 			if (LIFTED.contains(s.jobTrack()) || Settlement.MAIN.equals(s.jobTrack())) {
 				SiteWork.underpin(level, built, s.heart().getY() + lift(s, s.job()), nowBuilt, SiteWork.surface(level, s.heart()));
+			}
+			if (OUTPOST_SPOTS.containsKey(s.jobTrack())) {
+				groundOutpost(level, built, nowBuilt); // the camps stand on uneven land far out (field test 2026-11-29)
 			}
 			// natural pieces this build left hanging (overhangs, stumps) come down, stalk stumps go, snow comes back: in the
 			// job's own area (the land itself was shaped by the grading plan before)
