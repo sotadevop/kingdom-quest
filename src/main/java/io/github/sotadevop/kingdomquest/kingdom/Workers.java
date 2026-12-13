@@ -25,7 +25,7 @@ final class Workers {
 	}
 
 	static final List<Spec> SPECS = List.of(
-			new Spec("main", 4, "Steward", "writable_book", 9, 8, ""),
+			new Spec("main", 1, "Steward", "writable_book", 9, 8, ""), // from the founding (user, 2026-12-13)
 			new Spec("main", 9, "Warchief", "iron_sword", 12, 64, ""),
 			new Spec("farm", 1, "Farmer", "iron_hoe", 26, 11, "The fields are growing well. The harvest goes to the storehouse."),
 			new Spec("farm", 2, "Shepherd", "shears", 39, 11, "The sheep are fat and happy. Wool, eggs and meat for the storehouse."),
@@ -337,9 +337,8 @@ final class Workers {
 				}
 				int broken = Settlements.damaged(lvl, s).size();
 				if (broken > 0) {
-					People.say(player, name, broken + " blocks of our buildings are damaged. Order the repair in the book.");
+					People.say(player, name, broken + " blocks of our buildings are damaged. The architect can repair them.");
 				}
-				Settlements.stewardAdvice(player, s);
 				if (s.owner().equals(player.getUUID())) {
 					// the steward runs the kingdom, the architect builds it (user, 2026-11-26): he opens the administration
 					Settlements.sendInfo(player, s, true);

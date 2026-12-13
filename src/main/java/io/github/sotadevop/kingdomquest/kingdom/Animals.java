@@ -38,7 +38,6 @@ import net.minecraft.world.phys.Vec3;
  * <li>mounted knights (Castle): guards in iron on armoured horses riding the main street between the gate and the
  * square, two, four at the Citadel;</li>
  * <li>caravans: a pack donkey and a llama walk the goods in from the gate to the storehouse now and then;</li>
- * <li>stable breeding: the lord buys a horse at the stables; the higher the stables, the faster and higher it goes.</li>
  * </ul>
  * Animals are tagged with their settlement (role "animal|id|kind", knights "knight|id"), so they show in the realm
  * register and can be counted.
@@ -322,55 +321,6 @@ final class Animals {
 				m.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 0.9);
 			}
 		}
-	}
-
-	/** Stable breeding: the lord buys a horse; the stables' level makes it faster, higher jumping and tougher. */
-	static void buyHorse(ServerPlayer player, Settlement s) {
-		int lvl = s.level(Progression.STABLES);
-		if (lvl <= 0) {
-			player.sendOverlayMessage(Component.translatable("kingdomquest.animal.no_stables"));
-			return;
-		}
-		int price = 8;
-		int have = 0;
-		for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-			if (player.getInventory().getItem(i).is(Items.EMERALD)) {
-				have += player.getInventory().getItem(i).getCount();
-			}
-		}
-		if (have < price) {
-			player.sendOverlayMessage(Component.translatable("kingdomquest.animal.horse_price", price));
-			return;
-		}
-		int[] b = Landmarks.bounds(s, Progression.STABLES);
-		BlockPos col = b == null ? player.blockPosition() : new BlockPos((b[0] + b[2]) / 2, 0, b[3] + 2);
-		ServerLevel level = player.level().getServer().overworld();
-		BlockPos p = floor(level, col, s.heart().getY());
-		if (p == null) {
-			p = player.blockPosition();
-		}
-		int removed = 0;
-		for (int i = 0; i < player.getInventory().getContainerSize() && removed < price; i++) {
-			ItemStack st = player.getInventory().getItem(i);
-			if (st.is(Items.EMERALD)) {
-				int take = Math.min(price - removed, st.getCount());
-				st.shrink(take);
-				removed += take;
-			}
-		}
-		double speed = Math.min(0.3375, 0.2 + 0.03 * lvl);
-		double jump = Math.min(1.0, 0.55 + 0.1 * lvl);
-		int health = 18 + 2 * lvl;
-		int[] owner = UUIDUtil.uuidToIntArray(player.getUUID());
-		String nbt = String.format(java.util.Locale.ROOT,
-				"{Tame:1b,Owner:[I;%d,%d,%d,%d],Variant:%d,Health:%d.0f,attributes:[{id:\"minecraft:movement_speed\",base:%.4f},"
-						+ "{id:\"minecraft:jump_strength\",base:%.3f},{id:\"minecraft:max_health\",base:%d.0}],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},"
-						+ "Tags:[\"kingdomquest_bred\"]}",
-				owner[0], owner[1], owner[2], owner[3], level.getRandom().nextInt(7) + 256 * level.getRandom().nextInt(5), health, speed, jump, health);
-		MinecraftServer server = player.level().getServer();
-		server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
-				"summon minecraft:horse " + p.getX() + " " + p.getY() + " " + p.getZ() + " " + nbt);
-		player.sendSystemMessage(Component.translatable("kingdomquest.animal.horse_bought", s.name()));
 	}
 
 	/** A knight's horse armour by barracks level: leather in the kingdom colour, copper, iron, diamond. */

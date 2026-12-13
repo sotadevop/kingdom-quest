@@ -125,7 +125,7 @@ public class ChronicleScreen extends Screen {
 		this.addRenderableWidget(Button.builder(Component.literal(">"), b -> {
 			this.page = Math.min(Math.max(0, this.pages.size() - 1), this.page + 1);
 		}).bounds(this.left + W - 32, this.top + H - 28, 20, 18).build());
-		this.addRenderableWidget(Button.builder(Component.translatable("gui.back"), b -> this.onClose())
+		this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> this.onClose())
 				.bounds(this.left + 36, this.top + H - 28, 50, 18).build());
 		this.toggle = this.addRenderableWidget(Button.builder(label(), b -> {
 			this.highlights = !this.highlights;

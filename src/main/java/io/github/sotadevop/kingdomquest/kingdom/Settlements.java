@@ -788,7 +788,6 @@ public final class Settlements {
 			case "link_kingdom" -> RoadLink.connect(player, s, false);
 			case "link_village" -> RoadLink.connect(player, s, true);
 			case "repair" -> startRepair(player, s);
-			case "buy_horse" -> Animals.buyHorse(player, s);
 			case "undo_changes" -> undoChanges(player, s);
 			case "rebuild" -> startRebuild(player, s);
 			default -> {
@@ -796,8 +795,10 @@ public final class Settlements {
 					KingdomMap.visit(player, s, action.substring(6));
 				} else if (action.equals("chronicle")) {
 					Chronicle.send(player, s);
-				} else if (action.equals("realm")) {
-					Realm.send(player, s);
+				} else if (action.equals("realm") || action.startsWith("realm|")) {
+					// the realm as the architect (map to connect roads, buildings), the steward (map, people, animals)
+					// or the kingdom map item (all of it) shows it (user, 2026-12-13)
+					Realm.send(player, s, action.equals("realm") ? Realm.ITEM : action.substring(6));
 				} else if (action.startsWith("realm")) {
 					Realm.handle(player, s, action);
 				}

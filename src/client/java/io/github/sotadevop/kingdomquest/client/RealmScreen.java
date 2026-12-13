@@ -92,6 +92,14 @@ public class RealmScreen extends Screen {
 	private EditBox rename;
 	private int left;
 	private int top;
+	/**
+	 * Who shows the realm (user, 2026-12-13): the architect (map to connect roads, buildings), the steward (map with
+	 * travel, names and finding villages, people, animals) or the kingdom map item (everything but building roads and
+	 * finding villages). The same layout everywhere, so the hands know where things are.
+	 */
+	private String mode;
+	/** The screen to go back to (the architect's book, the steward), or null when the realm is the top screen. */
+	private Screen parent;
 
 	public RealmScreen(RealmPayload payload, BlockPos heart) {
 		super(Component.translatable("kingdomquest.realm.title"));
@@ -101,6 +109,7 @@ public class RealmScreen extends Screen {
 		// 2026-12-13: "teleport only works later or after a restart")
 		this.heart = this.data.has("hy") ? new BlockPos(this.data.get("hx").getAsInt(), this.data.get("hy").getAsInt(), this.data.get("hz").getAsInt())
 				: heart;
+		this.mode = this.data.has("mode") ? this.data.get("mode").getAsString() : "item";
 		this.land = layer(this.data, "map");
 		this.plan = layer(this.data, "plan");
 		for (JsonElement e : arr("settlements")) {
@@ -123,7 +132,10 @@ public class RealmScreen extends Screen {
 		RealmScreen r = shown;
 		BlockPos heart = r != null ? r.heart : KingdomScreen.lastHeart();
 		RealmScreen next = new RealmScreen(payload, heart);
+		next.parent = r != null ? r.parent : Nav.take();
 		if (r != null) {
+			next.mode = r.mode; // a refresh after an action: the same view
+
 			next.tab = r.tab;
 			next.scroll = r.scroll;
 			next.selA = r.selA;
@@ -157,6 +169,29 @@ public class RealmScreen extends Screen {
 	public void onClose() {
 		shown = null;
 		super.onClose();
+	}
+
+	/** Back one level: to the architect or the steward the realm was opened from. */
+	private void back() {
+		shown = null;
+		this.minecraft.setScreenAndShow(this.parent);
+	}
+
+	/** The tabs this view shows: 0 map, 1 buildings, 2 people, 3 animals. */
+	private int[] tabs() {
+		return switch (this.mode) {
+			case "architect" -> new int[] {0, 1};
+			case "steward" -> new int[] {0, 2, 3};
+			default -> new int[] {0, 1, 2, 3};
+		};
+	}
+
+	private boolean architect() {
+		return "architect".equals(this.mode);
+	}
+
+	private boolean steward() {
+		return "steward".equals(this.mode);
 	}
 
 	@Override
@@ -206,17 +241,21 @@ public class RealmScreen extends Screen {
 		this.left = (this.width - W) / 2;
 		this.top = (this.height - H) / 2;
 		this.themed.clear();
-		int tabW = (W - 16 - 3 * 2) / 4;
-		for (int i = 0; i < TABS.length; i++) {
-			int index = i;
-			Button b = Button.builder(Component.translatable(TABS[i]), btn -> {
+		int[] shownTabs = tabs();
+		if (java.util.Arrays.stream(shownTabs).noneMatch(t -> t == this.tab)) {
+			this.tab = shownTabs[0];
+		}
+		int tabW = (W - 16 - (shownTabs.length - 1) * 2) / shownTabs.length;
+		for (int k = 0; k < shownTabs.length; k++) {
+			int index = shownTabs[k];
+			Button b = Button.builder(Component.translatable(TABS[index]), btn -> {
 				this.tab = index;
 				lastTab = index;
 				this.scroll = 0;
 				this.picking = null;
 				this.rebuildWidgets();
-			}).bounds(this.left + 8 + i * (tabW + 2), this.top + 22, tabW, 18).build();
-			b.active = i != this.tab;
+			}).bounds(this.left + 8 + k * (tabW + 2), this.top + 22, tabW, 18).build();
+			b.active = index != this.tab;
 			this.themed.add(this.addRenderableWidget(b));
 		}
 		int fy = this.top + H - 24;
@@ -230,7 +269,12 @@ public class RealmScreen extends Screen {
 			this.themed.add(this.addRenderableWidget(Button.builder(Component.literal("o"), b -> this.view[this.tab] = null)
 					.bounds(bx, mapY0() + 36, 16, 16).build()));
 		}
-		if (this.tab == 0) {
+		if (this.tab == 0 && architect()) {
+			// the architect's map: pick two places and connect them with a road
+			Node a = this.selA == null ? null : node(this.selA);
+			Node b2 = this.selB == null ? null : node(this.selB);
+			this.themed.add(this.addRenderableWidget(connectButton(a, b2, fy)));
+		} else if (this.tab == 0) {
 			this.empire = new EditBox(this.font, this.left + W - 8 - 150, this.top + 4, 150, 14, Component.translatable("kingdomquest.realm.empire"));
 			this.empire.setMaxLength(32);
 			this.empire.setValue(this.data.get("empire").getAsString());
@@ -239,23 +283,14 @@ public class RealmScreen extends Screen {
 					b -> send("realm_empire|" + this.empire.getValue())).bounds(this.left + W - 8 - 150 - 44, this.top + 3, 40, 16).build()));
 			Node a = this.selA == null ? null : node(this.selA);
 			Node b2 = this.selB == null ? null : node(this.selB);
-			Button connect = Button.builder(Component.translatable("kingdomquest.realm.connect"), b -> {
-				Node from = node(this.selA);
-				Node to = node(this.selB);
-				if (from != null && to != null && !from.settlement() && to.settlement()) {
-					Node t = from;
-					from = to;
-					to = t;
-				}
-				if (from != null && to != null) {
-					send("realm_link|" + from.key() + "|" + to.key());
-				}
-			}).bounds(this.left + 8, fy, 80, 18).build();
-			connect.active = a != null && b2 != null && (a.settlement() || b2.settlement());
-			this.themed.add(this.addRenderableWidget(connect));
-			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("kingdomquest.realm.find"), b -> send("realm_find"))
-					.bounds(this.left + 92, fy, 76, 18).build()));
-			this.rename = new EditBox(this.font, this.left + 172, fy + 2, 90, 14, Component.translatable("kingdomquest.realm.name"));
+			int rx = this.left + 8;
+			if (steward()) {
+				// finding villages is the steward's (the map item doesn't have it: user, 2026-12-13)
+				this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("kingdomquest.realm.find"), b -> send("realm_find"))
+						.bounds(rx, fy, 76, 18).build()));
+				rx += 80;
+			}
+			this.rename = new EditBox(this.font, rx, fy + 2, 90, 14, Component.translatable("kingdomquest.realm.name"));
 			this.rename.setMaxLength(32);
 			Node sel = this.selB != null ? b2 : a;
 			this.rename.setValue(sel == null ? "" : sel.name());
@@ -267,7 +302,7 @@ public class RealmScreen extends Screen {
 					send(n.settlement() ? "realm_rename|" + n.key() + "|" + this.rename.getValue()
 							: "realm_vname|" + n.key().substring(2) + "|" + this.rename.getValue());
 				}
-			}).bounds(this.left + 266, fy, 44, 18).build();
+			}).bounds(rx + 94, fy, 44, 18).build();
 			save.active = sel != null;
 			this.themed.add(this.addRenderableWidget(save));
 			// fast travel with the Dimension Globe of Sota Tweaks (the server checks the globe is carried)
@@ -278,7 +313,7 @@ public class RealmScreen extends Screen {
 						send("realm_travel|" + n.key());
 						this.onClose();
 					}
-				}).bounds(this.left + 314, fy, 54, 18).build();
+				}).bounds(rx + 142, fy, 54, 18).build();
 				travel.active = sel != null;
 				this.themed.add(this.addRenderableWidget(travel));
 			}
@@ -305,8 +340,31 @@ public class RealmScreen extends Screen {
 				this.rebuildWidgets();
 			}).bounds(this.left + 8, fy, 70, 18).build()));
 		}
+		// Done closes; Back goes to where the realm was opened from (user, 2026-12-13)
 		this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> this.onClose())
 				.bounds(this.left + W - 8 - 60, fy, 60, 18).build()));
+		if (this.parent != null) {
+			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("gui.back"), b -> back())
+					.bounds(this.left + W - 8 - 60 - 4 - 50, fy, 50, 18).build()));
+		}
+	}
+
+	/** Connect the two places picked on the map with a road (the architect's). */
+	private Button connectButton(Node a, Node b2, int fy) {
+		Button connect = Button.builder(Component.translatable("kingdomquest.realm.connect"), b -> {
+			Node from = node(this.selA);
+			Node to = node(this.selB);
+			if (from != null && to != null && !from.settlement() && to.settlement()) {
+				Node t = from;
+				from = to;
+				to = t;
+			}
+			if (from != null && to != null) {
+				send("realm_link|" + from.key() + "|" + to.key());
+			}
+		}).bounds(this.left + 8, fy, 80, 18).build();
+		connect.active = a != null && b2 != null && (a.settlement() || b2.settlement());
+		return connect;
 	}
 
 	private static final String[] LOOKS = {"Steve", "Alex", "Ari", "Efe", "Kai", "Makena", "Noor", "Sunny", "Zuri"};

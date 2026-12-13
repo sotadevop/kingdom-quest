@@ -43,10 +43,20 @@ final class Realm {
 		return player.getName().getString() + "'s Realm";
 	}
 
+	/** Who shows the realm, and so which parts of it (user, 2026-12-13): see RealmScreen. */
+	static final String ARCHITECT = "architect";
+	static final String STEWARD = "steward";
+	static final String ITEM = "item";
+
 	static void send(ServerPlayer player, Settlement here) {
+		send(player, here, ITEM);
+	}
+
+	static void send(ServerPlayer player, Settlement here, String mode) {
 		MinecraftServer server = player.level().getServer();
 		ServerLevel level = server.overworld();
 		JsonObject j = new JsonObject();
+		j.addProperty("mode", List.of(ARCHITECT, STEWARD, ITEM).contains(mode) ? mode : ITEM);
 		j.addProperty("empire", empire(server, player));
 		j.addProperty("here", here.id().toString());
 		j.addProperty("lord", player.getUUID().equals(here.owner())); // only the lord changes how his people look
@@ -403,7 +413,7 @@ final class Realm {
 			}
 		}
 		Settlement fresh = Settlements.byHeart(server, here.heart());
-		send(player, fresh == null ? here : fresh);
+		send(player, fresh == null ? here : fresh); // the screen on display keeps its own mode
 	}
 
 	private static String clean(String s) {
