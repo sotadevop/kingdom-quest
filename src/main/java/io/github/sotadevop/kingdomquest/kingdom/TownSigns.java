@@ -203,13 +203,27 @@ final class TownSigns {
 				Settlements.putState(server, fresh.withName(key, base.getX() + "," + base.getY() + "," + base.getZ()));
 			}
 		}
-		// the post: a fence foot, two logs the arms hang from, the lantern on top (old posts get their arms renewed)
+		// the post: a fence foot, two logs the arms hang from, the lantern on top (old posts get their arms renewed).
+		// Only where the post itself stands: a road or a building that came later is never cut (field test,
+		// 2026-12-13: a renewed post put its log into a paved street)
+		Block hanging = hangingSign(style);
+		for (int h = 1; h <= 2; h++) {
+			BlockState st = level.getBlockState(base.above(h));
+			if (!st.is(log) && !st.is(Roadside.postWood(style)) && !st.isAir() && !st.canBeReplaced()) {
+				return;
+			}
+		}
 		for (int h = 1; h <= 2; h++) {
 			level.setBlock(base.above(h), log.defaultBlockState(), NO_DROPS);
 			for (Direction face : Direction.Plane.HORIZONTAL) {
-				BlockState there = level.getBlockState(base.above(h).relative(face));
-				if (there.getBlock() instanceof WallSignBlock || there.getBlock() instanceof WallHangingSignBlock) {
-					level.setBlock(base.above(h).relative(face), Blocks.AIR.defaultBlockState(), NO_DROPS);
+				// the post's own old boards: wall signs of the first posts, and arms of ours that hang from it; never a
+				// building's sign that happens to be near (field test: the tavern's sign was taken)
+				BlockPos at = base.above(h).relative(face);
+				BlockState there = level.getBlockState(at);
+				boolean oldBoard = h == 2 && there.getBlock() instanceof WallSignBlock && there.getValue(WallSignBlock.FACING) == face;
+				boolean oldArm = there.is(hanging) && there.getValue(WallHangingSignBlock.FACING).getAxis() != face.getAxis();
+				if (oldBoard || oldArm) {
+					level.setBlock(at, Blocks.AIR.defaultBlockState(), NO_DROPS);
 				}
 			}
 		}
@@ -229,7 +243,6 @@ final class TownSigns {
 			byStreet.computeIfAbsent(d, k -> new ArrayList<>()).add(p);
 			length.put(p, way == null ? Integer.MAX_VALUE / 2 : way[1]);
 		}
-		Block hanging = hangingSign(style);
 		for (Map.Entry<Direction, List<Place>> e : byStreet.entrySet()) {
 			Direction d = e.getKey();
 			List<Place> shown = e.getValue();
