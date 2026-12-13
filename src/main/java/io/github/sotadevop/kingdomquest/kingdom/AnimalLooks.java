@@ -14,7 +14,6 @@ import net.minecraft.util.StringRepresentable;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 
@@ -70,7 +69,7 @@ public final class AnimalLooks {
 			}
 		}
 		out.sort(Comparator.comparing((Part p) -> p.id().endsWith("collar")).thenComparing(Part::id));
-		if (e.getType() == EntityType.HORSE) {
+		if (kind.getPath().equals("horse") && kind.getNamespace().equals("minecraft")) {
 			// the white markings (socks, spots) are no component: they ride in the saved variant number
 			out.add(new Part(null, MARKINGS, List.of(0, 1, 2, 3, 4)));
 		}
