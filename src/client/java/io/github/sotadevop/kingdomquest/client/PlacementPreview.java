@@ -51,6 +51,9 @@ public final class PlacementPreview {
 			pinData = mc.player == null ? null : held(mc);
 			pinRotation = Rotation.values()[Math.floorMod(p.rotation(), 4)];
 			pinLand = p;
+			if (pinHeart == null) {
+				ClientConfig.blueprintPlaced();
+			}
 			pinHeart = p.heart();
 		} else {
 			pinHeart = null;
@@ -168,9 +171,13 @@ public final class PlacementPreview {
 			Component ground = Component.translatable(wet ? "kingdomquest.preview.ground_water"
 					: hi - lo > 10 ? "kingdomquest.preview.ground_steep" : "kingdomquest.preview.ground_ok");
 			Direction dir = rotation.rotate(Direction.SOUTH);
-			mc.player.sendOverlayMessage(Component.translatable("kingdomquest.preview.info", data.name(),
-					Component.translatable("kingdomquest.style." + style), Component.translatable("kingdomquest.dir." + dir.getSerializedName()), ground)
-					.append("  ·  ").append(Component.translatable(hint)));
+			Component info = Component.translatable("kingdomquest.preview.info", data.name(),
+					Component.translatable("kingdomquest.style." + style), Component.translatable("kingdomquest.dir." + dir.getSerializedName()), ground);
+			// the controls only the first few times (user, 2026-12-13: the info stays, the rest is clutter once known)
+			if (ClientConfig.showCharterControls()) {
+				info = info.copy().append("  ·  ").append(Component.translatable(hint).withStyle(net.minecraft.ChatFormatting.GRAY));
+			}
+			mc.player.sendOverlayMessage(info);
 		}
 	}
 

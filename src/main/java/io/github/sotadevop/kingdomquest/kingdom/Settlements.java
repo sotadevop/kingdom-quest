@@ -389,8 +389,8 @@ public final class Settlements {
 		Pending p = new Pending(heart, rotation, level.getServer().getTickCount());
 		PENDING.put(player.getUUID(), p);
 		sendBlueprint(player, p, data);
-		player.sendSystemMessage(Component.translatable("kingdomquest.found.blueprint", data.name(),
-				Component.translatable("kingdomquest.side." + GateSite.side(rotation))).withStyle(net.minecraft.ChatFormatting.GREEN));
+		// no chat paragraph: the preview shows the camp, the land and the gate (user, 2026-12-13); one short
+		// yellow line only when something is actually wrong, the most important one
 		double easiest = Double.MAX_VALUE;
 		Rotation gentlest = rotation;
 		for (Rotation r : Rotation.values()) {
@@ -401,18 +401,17 @@ public final class Settlements {
 			}
 		}
 		double mine = GateSite.cost(level, heart, rotation);
-		if (gentlest != rotation && mine > 40 && mine > 2 * easiest) {
-			// his side is much harder than another: say which, he can place it again facing that way
-			player.sendSystemMessage(Component.translatable("kingdomquest.found.gate_hard", Component.translatable("kingdomquest.side." + GateSite.side(rotation)),
-					Component.translatable("kingdomquest.side." + GateSite.side(gentlest))).withStyle(net.minecraft.ChatFormatting.GOLD));
-		}
+		Component warning = null;
 		if (easiest > GateSite.STEEP_ALL_ROUND) {
 			// a hollow or a peak: no side gives a gentle way in (field test: a castle founded 30 blocks down a pit)
-			player.sendSystemMessage(Component.translatable("kingdomquest.found.hollow").withStyle(net.minecraft.ChatFormatting.GOLD));
+			warning = Component.translatable("kingdomquest.found.hollow");
+		} else if (gentlest != rotation && mine > 40 && mine > 2 * easiest) {
+			warning = Component.translatable("kingdomquest.found.gate_hard", Component.translatable("kingdomquest.side." + GateSite.side(gentlest)));
+		} else if (relief(level, heart) > 20) {
+			warning = Component.translatable("kingdomquest.found.steep");
 		}
-		int relief = relief(level, heart);
-		if (relief > 20) {
-			player.sendSystemMessage(Component.translatable("kingdomquest.found.steep", relief).withStyle(net.minecraft.ChatFormatting.GOLD));
+		if (warning != null) {
+			player.sendSystemMessage(warning.copy().withStyle(net.minecraft.ChatFormatting.YELLOW));
 		}
 	}
 
