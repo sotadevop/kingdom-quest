@@ -72,9 +72,28 @@ public final class KingdomMap {
 			return;
 		}
 		ServerLevel level = player.level().getServer().overworld();
+		BlockPos[] spot = front(level, s, track);
+		if (spot == null) {
+			return;
+		}
+		BlockPos best = spot[0];
+		BlockPos look = spot[1];
+		level.playSound(null, player.blockPosition(), net.minecraft.sounds.SoundEvents.ENDERMAN_TELEPORT, net.minecraft.sounds.SoundSource.PLAYERS, 0.6f, 1.3f);
+		float yaw = (float) Math.toDegrees(Math.atan2(-(look.getX() - best.getX()), look.getZ() - best.getZ()));
+		player.teleport(new net.minecraft.world.level.portal.TeleportTransition(level, net.minecraft.world.phys.Vec3.atBottomCenterOf(best),
+				net.minecraft.world.phys.Vec3.ZERO, yaw, 0, net.minecraft.world.level.portal.TeleportTransition.DO_NOTHING));
+		player.resetFallDistance();
+		level.playSound(null, best, net.minecraft.sounds.SoundEvents.ENDERMAN_TELEPORT, net.minecraft.sounds.SoundSource.PLAYERS, 0.6f, 1.3f);
+	}
+
+	/**
+	 * In front of a building's way in: {where one stands, what he faces}, or null. Also where the guards of the
+	 * important buildings stand (beside it).
+	 */
+	static BlockPos[] front(ServerLevel level, Settlement s, String track) {
 		List<Long> built = s.built().getOrDefault(track, List.of());
 		if (built.isEmpty()) {
-			return;
+			return null;
 		}
 		int[] b = Landmarks.bounds(s, track);
 		BlockPos centre = new BlockPos((b[0] + b[2]) / 2, s.heart().getY(), (b[1] + b[3]) / 2);
@@ -95,16 +114,12 @@ public final class KingdomMap {
 			streetSide(level, s, b, roads, spot);
 		}
 		if (spot[0] == null) {
-			return;
+			return null;
 		}
-		BlockPos best = spot[0];
-		BlockPos look = spot[1] == null ? centre : spot[1];
-		level.playSound(null, player.blockPosition(), net.minecraft.sounds.SoundEvents.ENDERMAN_TELEPORT, net.minecraft.sounds.SoundSource.PLAYERS, 0.6f, 1.3f);
-		float yaw = (float) Math.toDegrees(Math.atan2(-(look.getX() - best.getX()), look.getZ() - best.getZ()));
-		player.teleport(new net.minecraft.world.level.portal.TeleportTransition(level, net.minecraft.world.phys.Vec3.atBottomCenterOf(best),
-				net.minecraft.world.phys.Vec3.ZERO, yaw, 0, net.minecraft.world.level.portal.TeleportTransition.DO_NOTHING));
-		player.resetFallDistance();
-		level.playSound(null, best, net.minecraft.sounds.SoundEvents.ENDERMAN_TELEPORT, net.minecraft.sounds.SoundSource.PLAYERS, 0.6f, 1.3f);
+		if (spot[1] == null) {
+			spot[1] = centre;
+		}
+		return spot;
 	}
 
 	/** Per road column (x, z packed with y 0), the top of the road there. */

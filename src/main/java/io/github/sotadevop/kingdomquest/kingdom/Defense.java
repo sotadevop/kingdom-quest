@@ -2,6 +2,7 @@ package io.github.sotadevop.kingdomquest.kingdom;
 
 import io.github.sotadevop.kingdomquest.building.Template;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -66,6 +67,11 @@ final class Defense {
 		return s.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(Rotation.values()[s.rotation()], bx, 0, bz));
 	}
 
+	/** The buildings with a guard at the door, and what he is called. */
+	private static final String[][] IMPORTANT = {{LordPlot.TRACK, "Plot Guard"}, {Progression.CELLAR, "Vault Guard"},
+			{Progression.ROYAL, "House Guard"}, {Progression.MARKETHALL, "Market Guard"}, {"market", "Market Guard"},
+			{Progression.STOREHOUSE, "Store Guard"}, {Progression.TOWNHALL, "Hall Guard"}, {Progression.BARRACKS, "Barracks Guard"}};
+
 	/** A guard's fixed post: where he stands, and whether he is a tower guard (bow, never leaves). */
 	record Post(BlockPos pos, boolean tower, String role) {
 	}
@@ -98,6 +104,33 @@ final class Defense {
 			BlockPos stand = level.isLoaded(at) ? standAt(level, at.getX(), at.getZ(), y) : null;
 			if (stand != null) {
 				out.add(new Post(stand, false, p[1] == 7 ? "Keep Guard" : "Gate Guard"));
+			}
+		}
+		// the important buildings (user, 2026-12-13: "fixed guards on all important locations like the lord's plot"):
+		// one beside the way in, two at the lord's plot gate
+		for (String[] b : IMPORTANT) {
+			String track = b[0];
+			int need = Progression.CELLAR.equals(track) ? 2 : 1; // the cellar from the treasury on
+			if (s.level(track) < need || track.equals(s.jobTrack())) {
+				continue;
+			}
+			int[] box = Landmarks.bounds(s, track);
+			if (box == null || !level.isLoaded(new BlockPos((box[0] + box[2]) / 2, y, (box[1] + box[3]) / 2))) {
+				continue;
+			}
+			BlockPos[] f = KingdomMap.front(level, s, track);
+			if (f == null) {
+				continue;
+			}
+			Direction toward = Roadside.horizontalDir(f[1].getX() - f[0].getX(), f[1].getZ() - f[0].getZ());
+			int count = LordPlot.TRACK.equals(track) ? 2 : 1;
+			Direction[] sides = {toward.getClockWise(), toward.getCounterClockWise()};
+			for (int i = 0; i < count; i++) {
+				BlockPos side = f[0].relative(sides[i], 2);
+				BlockPos stand = standAt(level, side.getX(), side.getZ(), f[0].getY());
+				if (stand != null) {
+					out.add(new Post(stand, false, b[1]));
+				}
 			}
 		}
 		int walls = s.level(Progression.WALLS);
@@ -155,7 +188,7 @@ final class Defense {
 	 */
 	static void guards(ServerLevel level, Settlement s) {
 		int lvl = s.level(Progression.BARRACKS);
-		int want = lvl * 2;
+		int want = lvl * PATROLS_PER_LEVEL;
 		if (!level.isLoaded(s.heart())) {
 			return;
 		}
@@ -175,6 +208,7 @@ final class Defense {
 		}
 		java.util.Set<Long> manned = new java.util.HashSet<>();
 		int patrols = 0;
+		List<io.github.sotadevop.kingdomquest.npc.KingdomNpc> walkers = new ArrayList<>();
 		for (Mob g : guards) {
 			if (!(g instanceof io.github.sotadevop.kingdomquest.npc.KingdomNpc npc)) {
 				continue;
@@ -186,6 +220,7 @@ final class Defense {
 			}
 			if (npc.post() == 0) {
 				patrols++;
+				walkers.add(npc);
 			}
 			// old guards (and those of a barracks that was upgraded) get the kingdom's look: coloured leather helmet,
 			// armour of the barracks level, a name of the region
@@ -209,8 +244,12 @@ final class Defense {
 		for (int i = patrols; i < want; i++) {
 			BlockPos yard = io.github.sotadevop.kingdomquest.building.Layout.at(s.heart(), Rotation.values()[s.rotation()], Progression.BARRACKS, 16, 0, 33);
 			int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, yard.getX(), yard.getZ());
-			spawnGuard(level, s, lvl, new BlockPos(yard.getX(), y, yard.getZ()), null);
+			io.github.sotadevop.kingdomquest.npc.KingdomNpc g = spawnGuard(level, s, lvl, new BlockPos(yard.getX(), y, yard.getZ()), null);
+			if (g != null) {
+				walkers.add(g);
+			}
 		}
+		beats(level, s, walkers);
 		if (posts != null) {
 			for (Post p : posts) {
 				// a guard of this post already standing there (found by the post, not the area) is never doubled
@@ -219,6 +258,58 @@ final class Defense {
 					spawnGuard(level, s, lvl, p.pos(), p);
 				}
 			}
+		}
+	}
+
+	/** Patrols per barracks level (user, 2026-12-13: more guards; was 2). */
+	private static final int PATROLS_PER_LEVEL = 3;
+
+	/**
+	 * Each patrol gets a district of its own (user, 2026-12-13: the patrols all crowded the citadel, because they all
+	 * walked around the heart): the town's streets are split among them, one point per patrol, spread as far apart as
+	 * they can be (each next point the street column farthest from those taken), and each patrol walks around his
+	 * point. The same patrols keep the same districts (ordered by their id).
+	 */
+	private static void beats(ServerLevel level, Settlement s, List<io.github.sotadevop.kingdomquest.npc.KingdomNpc> walkers) {
+		if (walkers.isEmpty()) {
+			return;
+		}
+		StreetPlan streets = StreetPlan.of(level.getServer(), s);
+		if (streets == null || streets.columns().isEmpty()) {
+			return;
+		}
+		List<Long> cols = new ArrayList<>(streets.columns());
+		int n = walkers.size();
+		List<BlockPos> points = new ArrayList<>();
+		int[] best = new int[cols.size()];
+		java.util.Arrays.fill(best, Integer.MAX_VALUE);
+		int fx = s.heart().getX(), fz = s.heart().getZ();
+		for (int k = 0; k < n; k++) {
+			int pick = -1;
+			long score = Long.MIN_VALUE;
+			for (int i = 0; i < cols.size(); i++) {
+				long x = BlockPos.getX(cols.get(i)), z = BlockPos.getZ(cols.get(i));
+				// the first point: the street nearest the heart; then always the column farthest from the points taken
+				long v = k == 0 ? -((x - fx) * (x - fx) + (z - fz) * (z - fz)) : best[i];
+				if (v > score) {
+					score = v;
+					pick = i;
+				}
+			}
+			if (pick < 0) {
+				break;
+			}
+			int px = BlockPos.getX(cols.get(pick)), pz = BlockPos.getZ(cols.get(pick));
+			Integer feet = streets.feetAt(cols.get(pick));
+			points.add(new BlockPos(px, s.heart().getY() + (feet == null ? 0 : feet), pz));
+			for (int i = 0; i < cols.size(); i++) {
+				int x = BlockPos.getX(cols.get(i)) - px, z = BlockPos.getZ(cols.get(i)) - pz;
+				best[i] = Math.min(best[i], x * x + z * z);
+			}
+		}
+		walkers.sort(java.util.Comparator.comparing(g -> g.getUUID().toString()));
+		for (int i = 0; i < walkers.size() && i < points.size(); i++) {
+			walkers.get(i).setHome(points.get(i));
 		}
 	}
 
