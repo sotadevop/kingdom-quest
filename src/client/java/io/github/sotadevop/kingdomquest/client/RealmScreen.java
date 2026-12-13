@@ -317,6 +317,18 @@ public class RealmScreen extends Screen {
 				travel.active = sel != null;
 				this.themed.add(this.addRenderableWidget(travel));
 			}
+		} else if (this.tab == 1) {
+			// the yellow (people) and pink (animal) dots on the plan, each on or off
+			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable(ClientConfig.peopleDots()
+					? "kingdomquest.realm.people_dots_on" : "kingdomquest.realm.people_dots_off"), b -> {
+				ClientConfig.setPeopleDots(!ClientConfig.peopleDots());
+				this.rebuildWidgets();
+			}).bounds(this.left + 8, fy, 100, 18).build()));
+			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable(ClientConfig.animalDots()
+					? "kingdomquest.realm.animal_dots_on" : "kingdomquest.realm.animal_dots_off"), b -> {
+				ClientConfig.setAnimalDots(!ClientConfig.animalDots());
+				this.rebuildWidgets();
+			}).bounds(this.left + 112, fy, 100, 18).build()));
 		} else if (this.tab == 2 && this.picking != null) {
 			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("gui.back"), b -> {
 				this.picking = null;
@@ -934,11 +946,16 @@ public class RealmScreen extends Screen {
 				label(g, name, x0 + (x1 - x0 - this.font.width(name)) / 2, y0 + (y1 - y0 - 8) / 2, last ? 0xFFFFD040 : 0xFFFFFFFF);
 			}
 		}
-		for (JsonElement e : arr("animals")) {
-			dot(g, f, e.getAsJsonObject(), 0xFFFF80C0);
+		// each kind of dot can be hidden (user, 2026-12-13), remembered in the settings
+		if (ClientConfig.animalDots()) {
+			for (JsonElement e : arr("animals")) {
+				dot(g, f, e.getAsJsonObject(), 0xFFFF80C0);
+			}
 		}
-		for (JsonElement e : arr("people")) {
-			dot(g, f, e.getAsJsonObject(), 0xFFFFE040);
+		if (ClientConfig.peopleDots()) {
+			for (JsonElement e : arr("people")) {
+				dot(g, f, e.getAsJsonObject(), 0xFFFFE040);
+			}
 		}
 		int hx = sx(f, this.data.get("hx").getAsInt());
 		int hy = sy(f, this.data.get("hz").getAsInt());

@@ -170,7 +170,7 @@ public class KingdomScreen extends Screen {
 			build.active = o.ready() && (this.info.percent() < 0 || creative());
 			build.visible = !o.maxed() && !o.locked();
 			this.buildButtons.add(this.addRenderableWidget(build));
-			if (o.level() > 0 && !List.of("roads", "lamps", "walls", "gate", "postern", "tram", "cellar").contains(o.track())) {
+			if (o.level() > 0 && !List.of("roads", "lamps", "walls", "gate", "postern", "tram").contains(o.track())) {
 				// go to the building (user, 2026-11-25: teleport from the building menu, in survival too)
 				Button visit = Button.builder(Component.translatable("kingdomquest.realm.visit"), b -> {
 					ClientPlayNetworking.send(new io.github.sotadevop.kingdomquest.kingdom.ActionPayload(this.info.heart(), "visit|" + o.track()));
