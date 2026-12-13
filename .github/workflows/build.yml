@@ -1,5 +1,5 @@
 # Builds the mod on every push, checks the jar, starts a dedicated server with it and
-# publishes the jar to the ci-jar branch (main only). Publishes nothing else, uses no secrets.
+# publishes the jar to the ci-jar branch (main) or ci-jar-test (other branches). Publishes nothing else, uses no secrets.
 name: Build
 
 on:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # only for the ci-jar branch
+  contents: write # only for the ci-jar and ci-jar-test branches
 
 jobs:
   build:
@@ -108,16 +108,18 @@ jobs:
           path: build/libs/kingdomquest-*.jar
           if-no-files-found: error
 
-      - name: Publish the jar to the ci-jar branch
-        if: github.ref == 'refs/heads/main'
+      # main -> ci-jar. Any other branch -> ci-jar-test, so a fix can be played minutes after it compiles
+      # instead of after main's full building check (user, 2026-12-13). Both branches hold just the latest jar.
+      - name: Publish the jar
         run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then target=ci-jar; else target=ci-jar-test; fi
           mkdir -p /tmp/jar
           cp $(ls build/libs/kingdomquest-*.jar | grep -v sources) /tmp/jar/
           cd /tmp/jar
           git init -q -b ci-jar
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          printf '# KingdomQuest jar\n\nFrom commit %s.\n' "$GITHUB_SHA" > README.md
+          printf '# KingdomQuest jar\n\nFrom commit %s on %s.\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" > README.md
           git add -A
           git commit -qm "Jar for $GITHUB_SHA"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-jar
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "HEAD:$target"
