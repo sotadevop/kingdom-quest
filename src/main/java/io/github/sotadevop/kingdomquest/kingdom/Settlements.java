@@ -53,12 +53,14 @@ public final class Settlements {
 
 	/** Minimum distance between two hearts: two sites with their slopes never overlap (ring about 320 x 250, round 380 x 316, plan reach 62). */
 	private static final int SPACING = 540;
-	private static final int CONFIRM_TICKS = 200;
+	/** How near the lord must be to the blueprint's heart to found it (its land must be loaded to be shaped). */
+	private static final int CONFIRM_REACH = 160;
 	/** Replaced or removed builder blocks never drop items (banners, beds, torches popping off...). */
 	private static final int NO_DROPS = Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS;
 	/** Creative builds take this long, whatever the size (survival uses the template's time). */
 	/** A job's length in creative: one second (user, 2026-11-26: building in creative still took too long). */
 	private static final int CREATIVE_TICKS = 20;
+	/** Player -> the charter's blueprint he placed and has not founded yet (per server run, like the client's ghost). */
 	private static final Map<UUID, Pending> PENDING = new HashMap<>();
 	private static final Map<String, List<Template.Placement>> PLACEMENTS = new HashMap<>();
 	/** Jobs whose ground was claimed for the staged shaping (once per job and server run; claiming again changes nothing). */
@@ -71,8 +73,11 @@ public final class Settlements {
 	private static final Map<UUID, Set<Long>> UNFIXABLE = new HashMap<>();
 	private static MinecraftServer server;
 
-	private record Pending(BlockPos heart, long tick) {
+	private record Pending(BlockPos heart, Rotation rotation, long placedAt) {
 	}
+
+	/** A held right-click repeats every few ticks: the founding waits this long after the blueprint is placed. */
+	private static final int CONFIRM_DELAY = 15;
 
 	private Settlements() {
 	}
@@ -100,7 +105,10 @@ public final class Settlements {
 			Grade.forgetAll(srv);
 			StreetPlan.forgetAll();
 			UNFIXABLE.clear();
+			PENDING.clear();
 		});
+		// a blueprint lives as long as the lord is here: gone when he leaves (his client forgets it too)
+		net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register((handler, srv) -> PENDING.remove(handler.getPlayer().getUUID()));
 		// no monsters spawn inside a settlement
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
 			if (entity instanceof net.minecraft.world.entity.monster.Enemy && !Defense.isRaider(entity) && level.dimension() == Level.OVERWORLD && insideSettlement(level.getServer(), entity.blockPosition())) {
@@ -245,65 +253,133 @@ public final class Settlements {
 
 	// ---- founding ----
 
+	/** Whether the player has placed a blueprint with his charter that isn't founded yet. */
+	public static boolean hasBlueprint(UUID player) {
+		return PENDING.containsKey(player);
+	}
+
 	/**
-	 * Called when a sealed charter is used on the top of a block. First use asks for confirmation, a second
-	 * use on the same spot within 10 seconds founds the settlement. Returns true if the charter was used up.
+	 * A sealed charter is used (user, 2026-12-13: the preview followed the crosshair and was gone when he looked up):
+	 * the first use on the top of a block places a blueprint there, drawn until it is founded or removed; the next use,
+	 * wherever he aims, founds the kingdom on it; sneaking takes it away. The gate always faces the lord as he places
+	 * it, so walking on the way he looks leads in through the gate. {@code clicked} is null for a use into the air.
+	 * Returns true if the charter was used up.
 	 */
-	public static boolean tryFound(ServerPlayer player, CharterData data, BlockPos clicked) {
+	public static boolean useCharter(ServerPlayer player, CharterData data, BlockPos clicked) {
 		ServerLevel level = (ServerLevel) player.level();
-		MinecraftServer server = level.getServer();
+		Pending p = PENDING.get(player.getUUID());
+		if (player.isShiftKeyDown()) {
+			if (p != null) {
+				clearBlueprint(player);
+				player.sendOverlayMessage(Component.translatable("kingdomquest.found.blueprint_removed"));
+			}
+			return false;
+		}
+		if (p == null) {
+			if (clicked == null) {
+				sendBlueprint(player, null); // the client thought one was placed: it isn't
+				return false;
+			}
+			placeBlueprint(player, data, clicked);
+			return false;
+		}
+		if (level.getServer().getTickCount() - p.placedAt() < CONFIRM_DELAY) {
+			return false; // the same click, held down: not yet the second use
+		}
 		if (level.dimension() != Level.OVERWORLD) {
 			player.sendOverlayMessage(Component.translatable("kingdomquest.found.overworld"));
 			return false;
 		}
-		BlockPos heart = clicked.above();
-		if (!level.getFluidState(heart).isEmpty()) {
-			player.sendOverlayMessage(Component.translatable("kingdomquest.found.water"));
+		int far = (int) Math.sqrt(player.blockPosition().distSqr(p.heart()));
+		if (far > CONFIRM_REACH) {
+			player.sendOverlayMessage(Component.translatable("kingdomquest.found.blueprint_far", far));
 			return false;
 		}
-		if (!SiteWork.isGround(level.getBlockState(clicked))) {
-			player.sendOverlayMessage(Component.translatable("kingdomquest.found.ground"));
+		if (!siteFree(player, p.heart())) {
 			return false;
 		}
-		for (Settlement s : all(server)) {
+		return foundOn(player, data, p.heart(), p.rotation());
+	}
+
+	/** Takes the player's blueprint away (also on the client). */
+	public static void clearBlueprint(ServerPlayer player) {
+		if (PENDING.remove(player.getUUID()) != null) {
+			sendBlueprint(player, null);
+		}
+	}
+
+	private static void sendBlueprint(ServerPlayer player, Pending p) {
+		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new io.github.sotadevop.kingdomquest.charter.CharterPinPayload(p != null,
+				p == null ? BlockPos.ZERO : p.heart(), p == null ? 0 : p.rotation().ordinal()));
+	}
+
+	/** No other kingdom too near: the sites and their slopes would overlap. */
+	private static boolean siteFree(ServerPlayer player, BlockPos heart) {
+		for (Settlement s : all(player.level().getServer())) {
 			if (s.heart().closerThan(heart, SPACING)) {
 				player.sendOverlayMessage(Component.translatable("kingdomquest.found.too_close", s.name()));
 				return false;
 			}
 		}
-		long now = server.getTickCount();
-		Pending p = PENDING.get(player.getUUID());
-		// the gate: the side chosen in the charter's menu, or on Auto the gentlest way in (user, 2026-11-19)
-		Rotation rotation = data.gate() == CharterData.AUTO ? GateSite.best(level, heart, rotationFor(player.getDirection()))
-				: Rotation.values()[Math.clamp(data.gate(), 0, 3)];
-		if (p == null || !p.heart().equals(heart) || now - p.tick() > CONFIRM_TICKS) {
-			PENDING.put(player.getUUID(), new Pending(heart, now));
-			player.sendOverlayMessage(Component.translatable(data.gate() == CharterData.AUTO ? "kingdomquest.found.confirm_auto" : "kingdomquest.found.confirm",
-					data.name(), Component.translatable("kingdomquest.side." + GateSite.side(rotation))));
-			double easiest = Double.MAX_VALUE;
-			for (Rotation r : Rotation.values()) {
-				easiest = Math.min(easiest, GateSite.cost(level, heart, r));
-			}
-			if (data.gate() != CharterData.AUTO) {
-				// the lord set the side himself: say so when it is much harder than the side Auto would take
-				Rotation auto = GateSite.best(level, heart, rotationFor(player.getDirection()));
-				double mine = GateSite.cost(level, heart, rotation), best = GateSite.cost(level, heart, auto);
-				if (auto != rotation && mine > 40 && mine > 2 * best) {
-					player.sendSystemMessage(Component.translatable("kingdomquest.found.gate_hard", Component.translatable("kingdomquest.side." + GateSite.side(rotation)),
-							Component.translatable("kingdomquest.side." + GateSite.side(auto))).withStyle(net.minecraft.ChatFormatting.GOLD));
-				}
-			}
-			if (easiest > GateSite.STEEP_ALL_ROUND) {
-				// a hollow or a peak: no side gives a gentle way in (field test: a castle founded 30 blocks down a pit)
-				player.sendSystemMessage(Component.translatable("kingdomquest.found.hollow").withStyle(net.minecraft.ChatFormatting.GOLD));
-			}
-			int relief = relief(level, heart);
-			if (relief > 20) {
-				player.sendSystemMessage(Component.translatable("kingdomquest.found.steep", relief).withStyle(net.minecraft.ChatFormatting.GOLD));
-			}
-			return false;
+		return true;
+	}
+
+	/** The first use: the blueprint on the clicked spot, the gate toward the lord, and what the land here means. */
+	private static void placeBlueprint(ServerPlayer player, CharterData data, BlockPos clicked) {
+		ServerLevel level = (ServerLevel) player.level();
+		if (level.dimension() != Level.OVERWORLD) {
+			player.sendOverlayMessage(Component.translatable("kingdomquest.found.overworld"));
+			return;
 		}
-		PENDING.remove(player.getUUID());
+		BlockPos heart = clicked.above();
+		if (!level.getFluidState(heart).isEmpty()) {
+			player.sendOverlayMessage(Component.translatable("kingdomquest.found.water"));
+			return;
+		}
+		if (!SiteWork.isGround(level.getBlockState(clicked))) {
+			player.sendOverlayMessage(Component.translatable("kingdomquest.found.ground"));
+			return;
+		}
+		if (!siteFree(player, heart)) {
+			return;
+		}
+		// the gate faces the lord: he looks north, so he stands south of the heart and the gate looks south at him
+		Rotation rotation = rotationFor(player.getDirection());
+		Pending p = new Pending(heart, rotation, level.getServer().getTickCount());
+		PENDING.put(player.getUUID(), p);
+		sendBlueprint(player, p);
+		player.sendSystemMessage(Component.translatable("kingdomquest.found.blueprint", data.name(),
+				Component.translatable("kingdomquest.side." + GateSite.side(rotation))).withStyle(net.minecraft.ChatFormatting.GREEN));
+		double easiest = Double.MAX_VALUE;
+		Rotation gentlest = rotation;
+		for (Rotation r : Rotation.values()) {
+			double c = GateSite.cost(level, heart, r);
+			if (c < easiest) {
+				easiest = c;
+				gentlest = r;
+			}
+		}
+		double mine = GateSite.cost(level, heart, rotation);
+		if (gentlest != rotation && mine > 40 && mine > 2 * easiest) {
+			// his side is much harder than another: say which, he can place it again facing that way
+			player.sendSystemMessage(Component.translatable("kingdomquest.found.gate_hard", Component.translatable("kingdomquest.side." + GateSite.side(rotation)),
+					Component.translatable("kingdomquest.side." + GateSite.side(gentlest))).withStyle(net.minecraft.ChatFormatting.GOLD));
+		}
+		if (easiest > GateSite.STEEP_ALL_ROUND) {
+			// a hollow or a peak: no side gives a gentle way in (field test: a castle founded 30 blocks down a pit)
+			player.sendSystemMessage(Component.translatable("kingdomquest.found.hollow").withStyle(net.minecraft.ChatFormatting.GOLD));
+		}
+		int relief = relief(level, heart);
+		if (relief > 20) {
+			player.sendSystemMessage(Component.translatable("kingdomquest.found.steep", relief).withStyle(net.minecraft.ChatFormatting.GOLD));
+		}
+	}
+
+	/** The second use: the kingdom is founded on the blueprint. */
+	private static boolean foundOn(ServerPlayer player, CharterData data, BlockPos heart, Rotation rotation) {
+		ServerLevel level = (ServerLevel) player.level();
+		MinecraftServer server = level.getServer();
+		clearBlueprint(player);
 		String style = Style.forBiome(level.getBiome(heart).getRegisteredName());
 		Settlement s0 = new Settlement(UUID.randomUUID(), player.getUUID(), data.name(), data.color(), data.logo(), style, heart,
 				rotation.ordinal(), Map.of(Settlement.MAIN, 1), style + "/tent_1", Settlement.MAIN, 0, Map.of(), Map.of());
@@ -789,12 +865,48 @@ public final class Settlements {
 				if (!mine.contains(pos.asLong()) || Drawbridge.moving(s, pos) || unfixable.contains(pos.asLong())) {
 					continue;
 				}
-				if (level.getBlockState(pos).getBlock() != p.state().getBlock()) {
+				if (missing(level.getBlockState(pos), p.state()) && lasting(level, pos, p.state())) {
 					out.add(new Template.Placement(p.offset(), p.state(), p.segment(), p.anchor()));
 				}
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * Whether the plan's block is gone: air, fire or a liquid stands where it was (what raiders, creepers and fire
+	 * leave). Another block in its place is not damage: grass that turned to dirt under a roof, a path, snow, or the
+	 * lord's own block (user, 2026-12-13: a new camp already showed many blocks to repair).
+	 */
+	private static boolean missing(BlockState now, BlockState planned) {
+		if (now.getBlock() == planned.getBlock()) {
+			return false;
+		}
+		return now.isAir() || now.is(net.minecraft.tags.BlockTags.FIRE) || now.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock;
+	}
+
+	/**
+	 * Whether a repaired block would stay: not one that comes and goes on its own (grass, vines, snow, leaves that
+	 * decay), not sand or gravel over a hole, nothing that can't hold on where it is. Such blocks were set, fell off
+	 * again and were offered for repair forever (user, 2026-12-13: "infinite repair").
+	 */
+	private static boolean lasting(ServerLevel level, BlockPos pos, BlockState st) {
+		if (st.canBeReplaced()) {
+			return false;
+		}
+		if (st.hasProperty(net.minecraft.world.level.block.LeavesBlock.PERSISTENT) && !st.getValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT)) {
+			return false;
+		}
+		if (st.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+				&& net.minecraft.world.level.block.FallingBlock.isFree(level.getBlockState(pos.below()))) {
+			return false;
+		}
+		var half = net.minecraft.world.level.block.state.properties.BlockStateProperties.DOUBLE_BLOCK_HALF;
+		if (st.hasProperty(half) && st.getValue(half) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER) {
+			// the top of a door or tall plant holds on to its lower half: that one decides
+			return st.setValue(half, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER).canSurvive(level, pos.below());
+		}
+		return st.canSurvive(level, pos);
 	}
 
 	private static void startRepair(ServerPlayer player, Settlement s) {
@@ -1012,6 +1124,27 @@ public final class Settlements {
 
 	/** Every track to its highest level. */
 	public static boolean testMax(ServerPlayer player) {
+		// one line at the end instead of a dozen per level (user, 2026-12-13: max flooded the chat): the builders'
+		// "done", "where", the roads' and the architect's messages and the fireworks are left out while it runs
+		quiet++;
+		try {
+			return maxAll(player);
+		} finally {
+			quiet--;
+		}
+	}
+
+	/** While above 0 (the test's "max"), kingdom messages to the lord and celebration fireworks are left out. */
+	static int quiet;
+
+	/** Sends a kingdom message, unless the test's "max" is running. */
+	static void tell(ServerPlayer player, Component message) {
+		if (quiet == 0 && player != null) {
+			player.sendSystemMessage(message);
+		}
+	}
+
+	private static boolean maxAll(ServerPlayer player) {
 		boolean ok = true;
 		// the whole site at once (user, 2026-11-25: max took too long: the jobs waited for the land, shaped a section at
 		// a time where the lord flew): its chunks loaded now, then shaped in one go, then every track built on it
@@ -1322,12 +1455,20 @@ public final class Settlements {
 	}
 
 	/** Where the road from the gate ends for the places outside the walls (base frame): the outposts' edge, the lists. */
-	private static final Map<String, int[]> ROAD_OUT = Map.of("quarry", new int[] {-240, 0}, "lumbercamp", new int[] {254, -18},
-			"minecamp", new int[] {254, 40});
+	private static final Map<String, int[]> ROAD_OUT = Map.of("quarry", new int[] {-240, 25}, "lumbercamp", new int[] {254, 25},
+			"minecamp", new int[] {-47, -212});
 
-	/** The outposts' spots in the base frame (tools/buildings.py OUTPOSTS): where each is looked for first. */
-	private static final Map<String, int[]> OUTPOST_SPOTS = Map.of("quarry", new int[] {-250, 0}, "lumbercamp", new int[] {264, -18},
+	/**
+	 * The outposts' spots in the base frame (tools/buildings.py OUTPOSTS): where each is looked for first. One on each
+	 * side the gate doesn't face, out from its postern (user, 2026-12-13: two camps stood side by side in the east).
+	 */
+	private static final Map<String, int[]> OUTPOST_SPOTS = Map.of("quarry", new int[] {-250, 25}, "lumbercamp", new int[] {264, 25},
+			"minecamp", new int[] {-47, -222});
+	/** Where they were before (kingdoms whose camps already stand keep them there). */
+	private static final Map<String, int[]> OLD_OUTPOST_SPOTS = Map.of("quarry", new int[] {-250, 0}, "lumbercamp", new int[] {264, -18},
 			"minecamp", new int[] {264, 40});
+	/** The version of the spots above, stored per camp with its shift ("opv_" + track). */
+	private static final int OUTPOST_PLAN = 2;
 
 	/**
 	 * How far an outpost is moved from its spot (world blocks, decided once and kept): to the nearest dry, fairly level
@@ -1340,7 +1481,24 @@ public final class Settlements {
 			return BlockPos.ZERO;
 		}
 		if (s.level("op_" + track) == 1) {
-			return new BlockPos(s.level("opx_" + track), 0, s.level("opz_" + track));
+			BlockPos stored = new BlockPos(s.level("opx_" + track), 0, s.level("opz_" + track));
+			if (s.level("opv_" + track) == OUTPOST_PLAN) {
+				return stored;
+			}
+			if (!s.built().getOrDefault(track, List.of()).isEmpty()) {
+				// a camp that stands at its old spot stays there: its shift is counted from the new spot from now on
+				Rotation r = Rotation.values()[s.rotation()];
+				int[] old = OLD_OUTPOST_SPOTS.get(track);
+				BlockPos was = io.github.sotadevop.kingdomquest.building.Layout.rel(r, old[0], 0, old[1]);
+				BlockPos now = io.github.sotadevop.kingdomquest.building.Layout.rel(r, spot[0], 0, spot[1]);
+				BlockPos kept = stored.offset(was.getX() - now.getX(), 0, was.getZ() - now.getZ());
+				Settlement fresh = server == null ? null : byHeart(server, s.heart());
+				if (fresh != null) {
+					putState(server, fresh.withLevel("opx_" + track, kept.getX()).withLevel("opz_" + track, kept.getZ()).withLevel("opv_" + track, OUTPOST_PLAN));
+				}
+				return kept;
+			}
+			// not built yet: looked for again around the new spot
 		}
 		if (server == null) {
 			return BlockPos.ZERO;
@@ -1380,7 +1538,8 @@ public final class Settlements {
 		}
 		Settlement fresh = byHeart(server, s.heart());
 		if (fresh != null) {
-			putState(server, fresh.withLevel("op_" + track, 1).withLevel("opx_" + track, best.getX()).withLevel("opz_" + track, best.getZ()));
+			putState(server, fresh.withLevel("op_" + track, 1).withLevel("opx_" + track, best.getX()).withLevel("opz_" + track, best.getZ())
+					.withLevel("opv_" + track, OUTPOST_PLAN));
 		}
 		return best;
 	}
@@ -1509,7 +1668,7 @@ public final class Settlements {
 			putState(server, fresh);
 			ServerPlayer o = server.getPlayerList().getPlayer(s.owner());
 			if (o != null) {
-				o.sendSystemMessage(Component.translatable("kingdomquest.outpost.moved"));
+				tell(o, Component.translatable("kingdomquest.outpost.moved"));
 			}
 			return true;
 		}
@@ -2730,7 +2889,7 @@ public final class Settlements {
 					if (!o.getInventory().add(horn)) {
 						o.level().addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(o.level(), o.getX(), o.getY(), o.getZ(), horn));
 					}
-					o.sendSystemMessage(Component.translatable("kingdomquest.horn.given").withStyle(net.minecraft.ChatFormatting.GOLD));
+					tell(o, Component.translatable("kingdomquest.horn.given").withStyle(net.minecraft.ChatFormatting.GOLD));
 				}
 			}
 			if (Progression.ROADS.equals(s.jobTrack()) && done.level(Progression.ROADS) == 3) {
@@ -2772,7 +2931,7 @@ public final class Settlements {
 			}
 			ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
 			if (owner != null) {
-				owner.sendSystemMessage(Component.translatable("kingdomquest.build.done", s.name()));
+				tell(owner, Component.translatable("kingdomquest.build.done", s.name()));
 			}
 			Chronicle.built(server, byHeart(server, s.heart()), s.jobTrack());
 			TownSigns.built(server, byHeart(server, s.heart()), s.jobTrack());

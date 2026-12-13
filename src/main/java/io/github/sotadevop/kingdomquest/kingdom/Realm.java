@@ -53,6 +53,7 @@ final class Realm {
 		j.addProperty("solo", server.isSingleplayer()); // own skins from the skins folder: single player only
 		j.addProperty("globe", true); // travel on the map needs no globe any more (user, 2026-11-25: teleport to the villages)
 		j.addProperty("hx", here.heart().getX());
+		j.addProperty("hy", here.heart().getY());
 		j.addProperty("hz", here.heart().getZ());
 		j.addProperty("px", (int) player.getX());
 		j.addProperty("pz", (int) player.getZ());

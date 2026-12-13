@@ -6615,7 +6615,10 @@ def tourney(style, level):
 # (west, east, south-east). They look like real workings (stone heaps, a crane, log stacks, a shaft head with ore
 # carts) but take nothing from the land: their output is worked out like any producer's. Each heap or rig stands on
 # the ground at its own middle (follows the land). Kept in step with the workers' spots in Workers.java.
-OUTPOSTS = {"quarry": (-250, 0), "lumbercamp": (264, -18), "minecamp": (264, 40)}
+# one camp on each side the gate doesn't face, straight out from its postern (user, 2026-12-13: the lumber and mine
+# camps stood side by side in the east): quarry west, lumber camp east, mine camp north. Settlements.OUTPOST_SPOTS,
+# ROAD_OUT and the Workers' spots follow these.
+OUTPOSTS = {"quarry": (-250, 25), "lumbercamp": (264, 25), "minecamp": (-47, -222)}
 
 
 def outpost(style, name, level):

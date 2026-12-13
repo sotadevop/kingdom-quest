@@ -117,6 +117,9 @@ final class People {
 	}
 
 	static void say(ServerPlayer player, String who, String line) {
+		if (Settlements.quiet > 0) {
+			return; // the test's "max" builds everything at once: one line at the end instead
+		}
 		player.sendSystemMessage(Component.literal("[" + who + "] ").withStyle(ChatFormatting.GOLD).append(Component.literal(line).withStyle(ChatFormatting.WHITE)));
 	}
 
@@ -235,10 +238,14 @@ final class People {
 		}
 	}
 
-	/** How many builders live in the village: two in camp days, up to four in a castle. */
+	/**
+	 * How many builders live in the village: one in tent days (user, 2026-12-13: two at the start felt odd for a lone
+	 * tent), two in a hamlet, three in a village or town, four in a castle. Only how many walk about: a build's speed
+	 * doesn't depend on them.
+	 */
 	private static int builders(Settlement s) {
 		int main = s.level(Settlement.MAIN);
-		return main < 4 ? 2 : main < 7 ? 3 : 4;
+		return main < 4 ? 1 : main < 7 ? 2 : main < 9 ? 3 : 4;
 	}
 
 	/** Where builder i sleeps: in the houses around the square once there are some, by the camp fire before. */
@@ -260,6 +267,14 @@ final class People {
 			return;
 		}
 		List<KingdomNpc> have = find(level, s, WORKER);
+		// more than the village has room for (kingdoms from before the count changed): the extra ones leave, out of sight
+		while (have.size() > builders(s) && s.job().isEmpty()) {
+			KingdomNpc extra = have.remove(have.size() - 1);
+			if (level.getNearestPlayer(extra, 24) != null) {
+				break;
+			}
+			extra.discard();
+		}
 		for (int i = have.size(); i < builders(s); i++) {
 			BlockPos home = builderHome(s, i);
 			if (level.getNearestPlayer(home.getX(), home.getY(), home.getZ(), 16, false) != null) {

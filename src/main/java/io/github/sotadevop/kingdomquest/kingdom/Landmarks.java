@@ -115,7 +115,7 @@ final class Landmarks {
 	/** Three rockets in the kingdom's color over the finished building, and a chat line with where it is. */
 	static void celebrate(ServerLevel level, Settlement s, String track, Component title, ServerPlayer owner) {
 		int[] b = bounds(s, track);
-		if (b == null) {
+		if (b == null || Settlements.quiet > 0) { // the test's "max": no hundred rockets and lines at once
 			return;
 		}
 		int cx = (b[0] + b[2]) / 2;
