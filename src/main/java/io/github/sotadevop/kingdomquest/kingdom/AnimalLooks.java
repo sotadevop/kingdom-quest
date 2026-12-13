@@ -11,7 +11,12 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 
 /**
  * The vanilla looks of an animal that the lord can pick (user, 2026-12-13: "call the horse Rolli and make it a brown
@@ -29,7 +34,7 @@ public final class AnimalLooks {
 	public record Part(DataComponentType<?> type, String id, List<Object> options) {
 		/** Which choice the animal has now, or -1. */
 		public int index(Entity e) {
-			Object now = e.get(this.type);
+			Object now = this.type == null ? markings(e) : e.get(this.type);
 			for (int i = 0; i < this.options.size(); i++) {
 				if (same(this.options.get(i), now)) {
 					return i;
@@ -65,6 +70,10 @@ public final class AnimalLooks {
 			}
 		}
 		out.sort(Comparator.comparing((Part p) -> p.id().endsWith("collar")).thenComparing(Part::id));
+		if (e.getType() == EntityType.HORSE) {
+			// the white markings (socks, spots) are no component: they ride in the saved variant number
+			out.add(new Part(null, MARKINGS, List.of(0, 1, 2, 3, 4)));
+		}
 		return out;
 	}
 
@@ -89,7 +98,30 @@ public final class AnimalLooks {
 
 	@SuppressWarnings("unchecked")
 	private static <T> void set(Entity e, DataComponentType<T> type, Object value) {
+		if (type == null) {
+			setMarkings(e, (Integer) value);
+			return;
+		}
 		e.setComponent(type, (T) value);
+	}
+
+	/** The horse's markings part (not a vanilla component id). */
+	public static final String MARKINGS = "kingdomquest:horse/markings";
+	private static final String[] MARKING_NAMES = {"None", "White socks", "White field", "White dots", "Black dots"};
+
+	/** A horse's markings, 0 to 4, as saved with it (vanilla packs them over the coat: coat + markings * 256). */
+	private static int markings(Entity e) {
+		TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, e.registryAccess());
+		e.saveWithoutId(out);
+		return out.buildResult().getIntOr("Variant", 0) >> 8 & 0xFF;
+	}
+
+	private static void setMarkings(Entity e, int m) {
+		TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, e.registryAccess());
+		e.saveWithoutId(out);
+		CompoundTag tag = out.buildResult();
+		tag.putInt("Variant", tag.getIntOr("Variant", 0) & 0xFF | m << 8);
+		e.load(TagValueInput.create(ProblemReporter.DISCARDING, e.registryAccess(), tag));
 	}
 
 	private static List<Object> options(RegistryAccess access, Object now) {
@@ -115,6 +147,9 @@ public final class AnimalLooks {
 	}
 
 	private static String label(Object o) {
+		if (o instanceof Integer m) {
+			return MARKING_NAMES[Math.max(0, Math.min(MARKING_NAMES.length - 1, m))];
+		}
 		String raw;
 		if (o instanceof Holder<?> h && h.unwrapKey().isPresent()) {
 			raw = h.unwrapKey().get().identifier().getPath();
