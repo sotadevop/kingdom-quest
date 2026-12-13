@@ -535,9 +535,23 @@ final class Pets {
 		Map<UUID, JsonArray> hud = new HashMap<>();
 		for (Settlement s0 : Settlements.all(server)) {
 			for (Kind k : KINDS) {
+				try {
+					tickPet(server, s0, k, now, hud);
+				} catch (RuntimeException ex) {
+					// one pet's trouble never stops the server's tick; it is tried again next time
+					io.github.sotadevop.kingdomquest.KingdomQuest.LOG.warn("Pet {} of {}: {}", k.type(), s0.name(), ex.toString());
+				}
+			}
+		}
+		sendHud(server, hud);
+	}
+
+	private static void tickPet(MinecraftServer server, Settlement s0, Kind k, long now, Map<UUID, JsonArray> hud) {
+		{
+			{
 				Settlement s = fresh(server, s0);
 				if (!adopted(s, k.type())) {
-					continue;
+					return;
 				}
 				ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
 				boolean out = FOLLOW.equals(mode(s, k.type()));
@@ -556,7 +570,7 @@ final class Pets {
 				String key = s.id() + "|" + k.type();
 				if (died >= 0) {
 					if (now - died < RESPAWN) {
-						continue;
+						return;
 					}
 					if (out && ownerReady) {
 						ServerLevel l = (ServerLevel) owner.level();
@@ -564,12 +578,12 @@ final class Pets {
 					} else if (!out && server.overworld().isPositionEntityTicking(homeSpot(server.overworld(), s, k.type()))) {
 						spawn(server, s, k, server.overworld(), Vec3.atBottomCenterOf(homeSpot(server.overworld(), s, k.type())), owner);
 					}
-					continue;
+					return;
 				}
 				if (e == null) {
 					long since = MISSING.computeIfAbsent(key, x -> now);
 					if (now - since < 100) {
-						continue; // chunks around him may still be loading
+						return; // chunks around him may still be loading
 					}
 					ServerLevel home = server.overworld();
 					if (out && ownerReady) {
@@ -579,7 +593,7 @@ final class Pets {
 						spawn(server, s, k, home, Vec3.atBottomCenterOf(homeSpot(home, s, k.type())), owner);
 						MISSING.remove(key);
 					}
-					continue;
+					return;
 				}
 				MISSING.remove(key);
 				if (out && ownerReady) {
@@ -590,6 +604,9 @@ final class Pets {
 				snapshot(server, s, k.type(), e, false);
 			}
 		}
+	}
+
+	private static void sendHud(MinecraftServer server, Map<UUID, JsonArray> hud) {
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			JsonArray list = hud.get(p.getUUID());
 			if (list != null) {
