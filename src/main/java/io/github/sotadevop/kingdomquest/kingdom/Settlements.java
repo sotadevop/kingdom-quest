@@ -447,9 +447,7 @@ public final class Settlements {
 			return false;
 		}
 		Settlement s = found(level, s0, data.look(), data.shape(), false);
-		if (all(server).stream().filter(o -> o.owner().equals(player.getUUID())).count() <= 1) {
-			KingdomMap.give(player); // the first kingdom: the map to carry around it
-		}
+		Kit.grant(player, Kit.MAP); // the map to carry around the realm (once: never a second one)
 		// no chat (user, 2026-12-13): one big title in the middle of the screen, one line under it
 		player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket(10, 70, 20));
 		player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(
@@ -790,6 +788,7 @@ public final class Settlements {
 			case "repair" -> startRepair(player, s);
 			case "undo_changes" -> undoChanges(player, s);
 			case "rebuild" -> startRebuild(player, s);
+			case "replace_items" -> Kit.replace(srv, player); // the steward's (user, 2026-12-13)
 			default -> {
 				if (action.startsWith("visit|")) {
 					KingdomMap.visit(player, s, action.substring(6));
@@ -2946,12 +2945,8 @@ public final class Settlements {
 			if (Progression.GUILD.equals(s.jobTrack()) && done.level(Progression.GUILD) == 1) {
 				// the guild's first fighter is called with a goat horn: the lord gets one (user, 2026-11-26)
 				ServerPlayer o = server.getPlayerList().getPlayer(s.owner());
-				if (o != null && !o.getInventory().hasAnyOf(java.util.Set.of(net.minecraft.world.item.Items.GOAT_HORN))) {
-					net.minecraft.world.item.ItemStack horn = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GOAT_HORN);
-					if (!o.getInventory().add(horn)) {
-						o.level().addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(o.level(), o.getX(), o.getY(), o.getZ(), horn));
-					}
-					tell(o, Component.translatable("kingdomquest.horn.given").withStyle(net.minecraft.ChatFormatting.GOLD));
+				if (o != null) {
+					Kit.grant(o, Kit.HORN);
 				}
 			}
 			if (Progression.ROADS.equals(s.jobTrack()) && done.level(Progression.ROADS) == 3) {

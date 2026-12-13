@@ -32,6 +32,10 @@ public class StewardScreen extends RowsScreen {
 		rows.add(new Row(Component.translatable("kingdomquest.realm.open"), () -> ask("realm|steward"), true,
 				Component.translatable("kingdomquest.steward.realm_hint")));
 		rows.add(new Row(Component.translatable("kingdomquest.chronicle.open"), () -> ask("chronicle"), true, null));
+		rows.add(new Row(Component.translatable("kingdomquest.kit.replace"), () -> {
+			ClientPlayNetworking.send(new ActionPayload(this.info.heart(), "replace_items"));
+			this.minecraft.setScreenAndShow(null);
+		}, true, Component.translatable("kingdomquest.kit.replace_hint")));
 		rows.add(new Row(Component.translatable("kingdomquest.menu.color"),
 				() -> this.minecraft.setScreenAndShow(new ColorScreen(this.info.heart(), this.info.color(), this)), this.info.percent() < 0,
 				this.info.percent() < 0 ? null : Component.translatable("kingdomquest.maintenance.busy")));
