@@ -47,6 +47,11 @@ final class StreetPlan {
 	}
 
 	/** Whole-block feet height at a road column: the road block lies just under it; null if not a street. */
+	/** Every street column (x, 0, z). */
+	java.util.Set<Long> columns() {
+		return java.util.Collections.unmodifiableSet(this.half.keySet());
+	}
+
 	Integer feetAt(long column) {
 		Integer v = this.half.get(column);
 		return v == null ? null : Math.floorDiv(v, 2);
