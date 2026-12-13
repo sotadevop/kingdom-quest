@@ -25,7 +25,8 @@ import java.util.Map;
  * <ol>
  * <li>the first tent as see-through blocks in each block's own colour, where it will stand;</li>
  * <li>the land the founding shapes around it: green-topped earth where ground is added, red where it is dug away;</li>
- * <li>a pale ghost wall along the wall line with a gap and two gold towers at the gate.</li>
+ * <li>a pale ghost wall along the wall line with a gap and two gold towers at the gate;</li>
+ * <li>the foundation block, glowing gold with a beam over it: right-clicking exactly it founds the kingdom.</li>
  * </ol>
  * Plain coloured quads only: real block models came out tilted and stretched in 26.3. {@link PlacementPreview}
  * decides what is shown every few ticks; this draws it every frame.
@@ -72,7 +73,7 @@ public final class CharterHologram {
 		view = null;
 	}
 
-	private static final boolean[] broken = new boolean[3];
+	private static final boolean[] broken = new boolean[4];
 
 	private static void render(LevelRenderContext ctx) {
 		View v = view;
@@ -93,7 +94,8 @@ public final class CharterHologram {
 				switch (part) {
 					case 0 -> camp(v, ps, out);
 					case 1 -> land(v, ps, out);
-					default -> wall(v, ps, out);
+					case 2 -> wall(v, ps, out);
+					default -> foundation(v, ps, out);
 				}
 			} catch (RuntimeException e) {
 				broken[part] = true;
@@ -257,6 +259,31 @@ public final class CharterHologram {
 						}
 					}
 				}
+			}
+		});
+	}
+
+	// ------------------------------------------------------------------ the foundation block
+
+	/**
+	 * The block he clicked (while aiming: the one he looks at) as a pulsing gold block with a beam above it, so it is
+	 * clear which block founds the kingdom (user, 2026-12-13). Drawn last and stronger than everything else.
+	 */
+	private static void foundation(View v, PoseStack ps, SubmitNodeCollector out) {
+		BlockPos f = v.land() != null ? v.land().foundation() : v.heart().below();
+		float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 180.0);
+		int a = 120 + (int) (100 * pulse);
+		float grow = 0.04f + 0.06f * pulse;
+		float x0 = f.getX() - grow, y0 = f.getY() - grow, z0 = f.getZ() - grow;
+		float x1 = f.getX() + 1 + grow, y1 = f.getY() + 1 + grow, z1 = f.getZ() + 1 + grow;
+		out.submitCustomGeometry(ps, RenderTypes.debugQuads(), (pose, vc) -> {
+			for (Direction d : Direction.values()) {
+				box(pose, vc, x0, y0, z0, x1, y1, z1, d, shade(GOLD, d), a);
+			}
+			// a thin beam straight up, to find the block from anywhere in the camp
+			float cx = f.getX() + 0.5f, cz = f.getZ() + 0.5f, r = 0.12f, by = y1, ty = by + 12;
+			for (Direction d : Direction.Plane.HORIZONTAL) {
+				box(pose, vc, cx - r, by, cz - r, cx + r, ty, cz + r, d, GOLD, 170);
 			}
 		});
 	}

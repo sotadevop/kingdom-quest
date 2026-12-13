@@ -65,7 +65,7 @@ public class RoyalCharterItem extends Item {
 			return use(context.getLevel(), player, context.getHand());
 		}
 		if (player instanceof net.minecraft.server.level.ServerPlayer sp
-				&& io.github.sotadevop.kingdomquest.kingdom.Settlements.useCharter(sp, data, top ? context.getClickedPos() : null)) {
+				&& io.github.sotadevop.kingdomquest.kingdom.Settlements.useCharter(sp, data, placed || top ? context.getClickedPos() : null)) {
 			stack.shrink(1);
 		}
 		return InteractionResult.SUCCESS;

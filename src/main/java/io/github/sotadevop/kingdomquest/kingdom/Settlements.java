@@ -283,6 +283,17 @@ public final class Settlements {
 			placeBlueprint(player, data, clicked);
 			return false;
 		}
+		// only the marked foundation block founds (user, 2026-12-13: a second click anywhere founded at once);
+		// another block moves the blueprint there, the air only reminds him which block it is
+		BlockPos foundation = p.heart().below();
+		if (clicked == null) {
+			player.sendOverlayMessage(Component.translatable("kingdomquest.found.click_foundation"));
+			return false;
+		}
+		if (!clicked.equals(foundation)) {
+			placeBlueprint(player, data, clicked);
+			return false;
+		}
 		if (level.getServer().getTickCount() - p.placedAt() < CONFIRM_DELAY) {
 			return false; // the same click, held down: not yet the second use
 		}
@@ -351,7 +362,7 @@ public final class Settlements {
 			KingdomQuest.LOG.warn("Charter preview: the site could not be planned at {}", p.heart(), e);
 		}
 		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new io.github.sotadevop.kingdomquest.charter.CharterPinPayload(true,
-				heart, p.rotation().ordinal(), r, natural, shaped));
+				heart, p.heart().below(), p.rotation().ordinal(), r, natural, shaped));
 	}
 
 	/** No other kingdom too near: the sites and their slopes would overlap. */
