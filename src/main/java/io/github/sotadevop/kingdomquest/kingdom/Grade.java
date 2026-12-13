@@ -188,6 +188,12 @@ final class Grade {
 		return i < 0 ? Integer.MIN_VALUE : this.top[i];
 	}
 
+	/** The top a column gets with the shaping staged so far (world y; MIN_VALUE outside the plan): the charter's preview. */
+	int shapedTop(int x, int z) {
+		int i = index(x, z);
+		return i < 0 ? Integer.MIN_VALUE : effTop(i);
+	}
+
 	/** True when the column lies on the plateau inside the walls (or its flat band outside them). */
 	boolean onPlateau(int x, int z) {
 		int i = index(x, z);
