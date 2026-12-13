@@ -752,6 +752,7 @@ public final class Settlements {
 				boolean under = moat.contains(column) && old.getY() < nextLow.getOrDefault(column, Integer.MIN_VALUE);
 				BlockState surface = SiteWork.surface(level, s.heart());
 				rescue(level, s, old); // what a chest held is never lost (user, 2026-12-13)
+				WorldMap.touched(old.getX(), old.getZ());
 				level.setBlock(old, under ? SiteWork.subsoil(surface) : ground ? surface : Blocks.AIR.defaultBlockState(), NO_DROPS);
 			}
 		}
@@ -2926,6 +2927,7 @@ public final class Settlements {
 						rescue(level, s, pos); // a chest the new plan replaces hands its contents to the store
 					}
 					level.setBlock(pos, state, NO_DROPS);
+					WorldMap.touched(pos.getX(), pos.getZ()); // the realm's plan is drawn again here
 					if (!state.getCollisionShape(level, pos).isEmpty()) {
 						pushOut(level, pos);
 					}

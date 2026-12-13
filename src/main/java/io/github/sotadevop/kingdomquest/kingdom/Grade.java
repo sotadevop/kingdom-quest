@@ -1289,6 +1289,11 @@ final class Grade {
 		BlockState surface = SiteWork.surface(level, s.heart());
 		List<BlockState> fallback = List.of(surface, SiteWork.subsoil(surface), SiteWork.subsoil(surface), SiteWork.subsoil(surface));
 		int ax = this.x0 + si * SECTION, az = this.z0 + sk * SECTION;
+		// the realm's plan draws the land again here (a section spans up to four chunks)
+		WorldMap.touched(ax, az);
+		WorldMap.touched(ax + SECTION - 1, az);
+		WorldMap.touched(ax, az + SECTION - 1);
+		WorldMap.touched(ax + SECTION - 1, az + SECTION - 1);
 		Map<Long, List<BlockState>> nearby = new HashMap<>(); // layers of the nearest dry land, per 8 x 8 cell
 		Rotation turn = Rotation.values()[s.rotation()];
 		boolean round = Settlements.round(s);

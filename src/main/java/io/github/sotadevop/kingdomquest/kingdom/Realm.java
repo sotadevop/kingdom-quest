@@ -166,14 +166,17 @@ final class Realm {
 		int bz1 = here.heart().getZ() + 40;
 		for (com.google.gson.JsonElement e : buildings) {
 			JsonObject b = e.getAsJsonObject();
+			String tr = b.get("track").getAsString();
+			if (tr.equals(Progression.ROADS) || tr.equals(Progression.LAMPS)) {
+				continue; // roads may run to other kingdoms: the site is the buildings
+			}
 			bx0 = Math.min(bx0, b.get("x0").getAsInt());
 			bz0 = Math.min(bz0, b.get("z0").getAsInt());
 			bx1 = Math.max(bx1, b.get("x1").getAsInt());
 			bz1 = Math.max(bz1, b.get("z1").getAsInt());
 		}
-		int cxm = (bx0 + bx1) / 2;
-		int czm = (bz0 + bz1) / 2;
-		j.add("plan", WorldMap.plan(level, Math.max(bx0 - 12, cxm - 99), Math.max(bz0 - 12, czm - 99), Math.min(bx1 + 12, cxm + 99), Math.min(bz1 + 12, czm + 99)));
+		// the whole site, castle and camps, block by block (user, 2026-12-13: no more 200-block cut-out)
+		j.add("plan", WorldMap.plan(level, bx0 - 12, bz0 - 12, bx1 + 12, bz1 + 12, player.blockPosition()));
 		// people and animals around it
 		JsonArray people = new JsonArray();
 		JsonArray animals = new JsonArray();

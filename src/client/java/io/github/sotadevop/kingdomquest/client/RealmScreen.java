@@ -55,6 +55,14 @@ public class RealmScreen extends Screen {
 		}
 		JsonObject o = data.getAsJsonObject(key);
 		byte[] bytes = java.util.Base64.getDecoder().decode(o.get("data").getAsString());
+		if (o.has("z")) {
+			// the site's plan comes deflated (it covers the whole site, block by block)
+			try (java.util.zip.InflaterInputStream in = new java.util.zip.InflaterInputStream(new java.io.ByteArrayInputStream(bytes))) {
+				bytes = in.readAllBytes();
+			} catch (java.io.IOException e) {
+				return null;
+			}
+		}
 		short[] px = new short[bytes.length / 2];
 		for (int i = 0; i < px.length; i++) {
 			px[i] = (short) ((bytes[i * 2] & 255) << 8 | bytes[i * 2 + 1] & 255);
