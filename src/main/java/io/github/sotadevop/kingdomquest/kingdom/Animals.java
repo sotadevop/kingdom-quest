@@ -3,6 +3,7 @@ package io.github.sotadevop.kingdomquest.kingdom;
 import io.github.sotadevop.kingdomquest.building.Layout;
 import io.github.sotadevop.kingdomquest.building.Template;
 import io.github.sotadevop.kingdomquest.npc.KingdomNpc;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -245,38 +246,54 @@ final class Animals {
 		return f != null ? f : fallback;
 	}
 
-	/** The animals the buildings came with: whatever went missing comes back. */
+	/**
+	 * The animals the buildings came with: whatever went missing comes back. Every level the building went through
+	 * counts, not only the current one (field test 2026-12-13: Farm 3 brings no animals of its own, so the cows,
+	 * sheep and chickens of Farm 2 stopped coming back). Per kind the highest count of any level is kept, so an
+	 * upgrade that repeats an animal doesn't double it. They come back at the spots the current building gives that
+	 * kind, else at the spots of the level that brought it.
+	 */
 	private static void templates(ServerLevel level, Settlement s) {
+		Rotation rot = Rotation.values()[s.rotation()];
 		for (String track : Progression.ORDER) {
-			Progression.Step step = Progression.current(s, track);
-			if (step == null) {
+			List<Progression.Step> steps = Progression.steps(track);
+			int lv = s.level(track);
+			if (steps == null || lv <= 0) {
 				continue;
 			}
-			String job = Settlements.template(s, step.building());
-			Template t = Template.get(job);
-			if (t == null || t.animals.isEmpty()) {
-				continue;
-			}
+			String job = Settlements.template(s, steps.get(Math.min(lv, steps.size()) - 1).building());
+			int lift = Settlements.lift(s, job);
 			Map<Identifier, Integer> want = new HashMap<>();
-			for (Template.Animal a : t.animals) {
-				want.merge(a.type(), 1, Integer::sum);
+			Map<Identifier, List<BlockPos>> spots = new HashMap<>();
+			Map<Identifier, Integer> from = new HashMap<>();
+			for (int i = Math.min(lv, steps.size()) - 1; i >= 0; i--) { // the current level first: its spots win
+				final int level0 = i;
+				Template t = Template.get(Settlements.template(s, steps.get(i).building()));
+				if (t == null || t.animals.isEmpty()) {
+					continue;
+				}
+				Map<Identifier, Integer> here = new HashMap<>();
+				for (Template.Animal a : t.animals) {
+					here.merge(a.type(), 1, Integer::sum);
+				}
+				for (Map.Entry<Identifier, Integer> h : here.entrySet()) {
+					want.merge(h.getKey(), h.getValue(), Math::max);
+				}
+				for (Template.Animal a : t.animals) {
+					// the newest level that has this kind gives its spots
+					if (from.computeIfAbsent(a.type(), k -> level0) == level0) {
+						spots.computeIfAbsent(a.type(), k -> new ArrayList<>()).add(s.heart().offset(t.offset(a.pos(), rot)).above(lift));
+					}
+				}
 			}
 			for (Map.Entry<Identifier, Integer> w : want.entrySet()) {
 				String role = "animal|" + s.id() + "|" + w.getKey().getPath();
 				int have = tagged(level, s, role).size();
-				if (have >= w.getValue()) {
-					continue;
-				}
-				for (Template.Animal a : t.animals) {
-					if (have >= w.getValue()) {
-						break;
-					}
-					if (!a.type().equals(w.getKey())) {
-						continue;
-					}
-					BlockPos pos = s.heart().offset(t.offset(a.pos(), Rotation.values()[s.rotation()])).above(Settlements.lift(s, job));
+				List<BlockPos> at = spots.getOrDefault(w.getKey(), List.of());
+				for (int i = 0; have < w.getValue() && !at.isEmpty() && i < w.getValue() * 2; i++) {
+					BlockPos pos = at.get(i % at.size());
 					BlockPos p = floor(level, pos, pos.getY());
-					if (p != null && spawn(level, s, a.type().getPath(), role, p) != null) {
+					if (p != null && spawn(level, s, w.getKey().getPath(), role, p) != null) {
 						have++;
 					}
 				}

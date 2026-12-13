@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.sotadevop.kingdomquest.kingdom.ActionPayload;
 import io.github.sotadevop.kingdomquest.kingdom.RealmPayload;
+import io.github.sotadevop.kingdomquest.kingdom.AnimalLooks;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
@@ -80,6 +81,9 @@ public class RealmScreen extends Screen {
 	private static boolean cards = true;
 	/** The person whose look is being chosen (the skin picker is shown over the list), or null. */
 	private String picking;
+	/** The animal whose look is being chosen, and which part of it (coat, collar). */
+	private String pickingAnimal;
+	private int pickPart;
 	private int pickScroll;
 	/** Arms for the chosen look: 0 as the skin is made, 1 wide, 2 slim. */
 	private int pickArms;
@@ -253,6 +257,7 @@ public class RealmScreen extends Screen {
 				lastTab = index;
 				this.scroll = 0;
 				this.picking = null;
+				this.pickingAnimal = null;
 				this.rebuildWidgets();
 			}).bounds(this.left + 8 + k * (tabW + 2), this.top + 22, tabW, 18).build();
 			b.active = index != this.tab;
@@ -345,6 +350,22 @@ public class RealmScreen extends Screen {
 						.bounds(this.left + 162, fy, 20, 18).tooltip(net.minecraft.client.gui.components.Tooltip.create(
 								Component.translatable("kingdomquest.realm.add_skins"))).build()));
 			}
+		} else if (this.tab == 3 && this.pickingAnimal != null) {
+			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("gui.back"), b -> {
+				this.pickingAnimal = null;
+				this.rebuildWidgets();
+			}).bounds(this.left + 8, fy, 50, 18).build()));
+			JsonObject an = animalById(this.pickingAnimal);
+			JsonArray parts = an == null ? new JsonArray() : an.getAsJsonArray("looks");
+			if (parts.size() > 1) {
+				// coat or collar: which part the figures show
+				this.themed.add(this.addRenderableWidget(Button.builder(partName(parts.get(this.pickPart % parts.size()).getAsJsonObject()
+						.get("part").getAsString()), b -> {
+					this.pickPart = (this.pickPart + 1) % parts.size();
+					this.pickScroll = 0;
+					this.rebuildWidgets();
+				}).bounds(this.left + 62, fy, 96, 18).build()));
+			}
 		} else if (this.tab == 2 || this.tab == 3) {
 			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable(cards ? "kingdomquest.realm.as_list" : "kingdomquest.realm.as_cards"), b -> {
 				cards = !cards;
@@ -411,7 +432,7 @@ public class RealmScreen extends Screen {
 		if (!lord()) {
 			return out;
 		}
-		if (people && canChange(o)) {
+		if (people && canChange(o) || !people && o.has("looks") && !o.getAsJsonArray("looks").isEmpty()) {
 			out.add("look");
 		}
 		if (o.has("uuid")) {
@@ -487,6 +508,13 @@ public class RealmScreen extends Screen {
 	private void act(String action, JsonObject o, boolean people) {
 		switch (action) {
 			case "look" -> {
+				if (!people) {
+					this.pickingAnimal = o.get("uuid").getAsString();
+					this.pickPart = 0;
+					this.pickScroll = 0;
+					this.rebuildWidgets();
+					return;
+				}
 				this.picking = o.get("uuid").getAsString();
 				this.pickScroll = 0;
 				int arms = KingdomNpc.skinArms(o.get("skin").getAsInt());
@@ -529,7 +557,7 @@ public class RealmScreen extends Screen {
 
 	/** Column edges of the list: name, role, where, look (the look column only for the lord's people). */
 	private int[] columns(boolean people) {
-		int lookW = lord() ? (people ? 96 : 64) : 0; // the actions: look, name, go (animals: name, go)
+		int lookW = lord() ? 96 : 0; // the actions: look, name, go
 		int whereW = 74;
 		int rest = mapW() - lookW - whereW - 12;
 		int nameW = rest * 11 / 20;
@@ -634,6 +662,106 @@ public class RealmScreen extends Screen {
 			int n = CustomSkins.add(files);
 			this.status = Component.translatable("kingdomquest.realm.skins_added", n).getString();
 		}
+	}
+
+	private JsonObject animalById(String uuid) {
+		for (JsonElement e : arr("animals")) {
+			if (e.getAsJsonObject().get("uuid").getAsString().equals(uuid)) {
+				return e.getAsJsonObject();
+			}
+		}
+		return null;
+	}
+
+	/** A look part's name for the button: the coat (variant or colour) or the collar. */
+	private static Component partName(String id) {
+		String last = id.substring(id.lastIndexOf('/') + 1);
+		return Component.translatable("kingdomquest.realm.look_part." + last);
+	}
+
+	/** Stand-in animals for the look picker, one per choice shown (not in the world). */
+	private final java.util.Map<String, net.minecraft.world.entity.LivingEntity> lookModels = new java.util.HashMap<>();
+
+	/** The part being picked for the animal being changed and how many choices it has; null if it has none (any more). */
+	private int[] animalPick() {
+		JsonObject an = this.pickingAnimal == null ? null : animalById(this.pickingAnimal);
+		net.minecraft.world.entity.LivingEntity base = an == null ? null : lookModel(an, -1, -1);
+		JsonArray parts = an == null ? null : an.getAsJsonArray("looks");
+		if (base == null || parts == null || parts.isEmpty()) {
+			return null;
+		}
+		int pi = this.pickPart % parts.size();
+		AnimalLooks.Part part = AnimalLooks.part(base, parts.get(pi).getAsJsonObject().get("part").getAsString());
+		return part == null ? null : new int[] {pi, part.options().size()};
+	}
+
+	/**
+	 * The animal's figure wearing its own looks, with choice {@code choice} of part {@code partIndex} (-1: none
+	 * changed). Tame animals show their collar.
+	 */
+	private net.minecraft.world.entity.LivingEntity lookModel(JsonObject an, int partIndex, int choice) {
+		String key = an.get("uuid").getAsString() + "|" + an.get("looks") + "|" + partIndex + "|" + choice;
+		return this.lookModels.computeIfAbsent(key, k -> {
+			Minecraft mc = Minecraft.getInstance();
+			net.minecraft.world.entity.EntityType<?> et = mc.level == null ? null
+					: net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace(an.get("type").getAsString()));
+			net.minecraft.world.entity.Entity e = et == null ? null : et.create(mc.level, net.minecraft.world.entity.EntitySpawnReason.LOAD);
+			if (!(e instanceof net.minecraft.world.entity.LivingEntity le)) {
+				return null;
+			}
+			le.setId(-3_000_000 - this.lookModels.size());
+			if (le instanceof net.minecraft.world.entity.TamableAnimal ta) {
+				ta.setTame(true, false);
+			}
+			JsonArray parts = an.getAsJsonArray("looks");
+			for (int i = 0; i < parts.size(); i++) {
+				JsonObject p = parts.get(i).getAsJsonObject();
+				AnimalLooks.Part part = AnimalLooks.part(le, p.get("part").getAsString());
+				if (part != null) {
+					AnimalLooks.apply(le, part, i == partIndex ? choice : p.get("now").getAsInt());
+				}
+			}
+			return le;
+		});
+	}
+
+	/** The look picker over the animal list: every choice of one part as a 3D figure; a click gives it to the animal. */
+	private void drawAnimalPicker(GuiGraphicsExtractor g, Theme t, int mouseX, int mouseY) {
+		JsonObject an = animalById(this.pickingAnimal);
+		int[] pick = animalPick();
+		if (an == null || pick == null) {
+			this.pickingAnimal = null;
+			return;
+		}
+		g.text(this.font, Text.fit(this.font, Component.translatable("kingdomquest.realm.pick_for", an.get("name").getAsString()).getString(), mapW() - 6),
+				mapX0() + 3, mapY0() + 3, t.heading(), false);
+		JsonObject partJson = an.getAsJsonArray("looks").get(pick[0]).getAsJsonObject();
+		int current = partJson.get("now").getAsInt();
+		int cols = pickCols(), rows = pickRows();
+		int totalRows = (pick[1] + cols - 1) / cols;
+		this.pickScroll = Math.max(0, Math.min(this.pickScroll, totalRows - rows));
+		for (int r = 0; r < rows; r++) {
+			for (int col = 0; col < cols; col++) {
+				int idx = (this.pickScroll + r) * cols + col;
+				if (idx >= pick[1]) {
+					break;
+				}
+				int x = mapX0() + 4 + col * CELL_W;
+				int y = mapY0() + 16 + r * CELL_H;
+				boolean over = mouseX >= x && mouseX < x + CELL_W - 4 && mouseY >= y && mouseY < y + CELL_H - 4;
+				Ui.roundedFill(g, x, y, CELL_W - 4, CELL_H - 4, 3, idx == current ? 0x50FFD040 : over ? 0x40FFFFFF : 0x22FFFFFF);
+				net.minecraft.world.entity.LivingEntity m = lookModel(an, pick[0], idx);
+				if (m != null) {
+					int size = (int) Math.max(8, Math.min(30, 46 / Math.max(m.getBbHeight(), m.getBbWidth() * 1.2f)));
+					InventoryScreen.extractEntityInInventoryFollowsMouse(g, x + 2, y + 2, x + CELL_W - 6, y + CELL_H - 18, size, 0.0625f, mouseX, mouseY, m);
+					AnimalLooks.Part part = AnimalLooks.part(m, partJson.get("part").getAsString());
+					if (part != null) {
+						g.text(this.font, Text.fit(this.font, part.label(idx), CELL_W - 8), x + 2, y + CELL_H - 15, t.text(), false);
+					}
+				}
+			}
+		}
+		scrollBar(g, totalRows, rows, this.pickScroll);
 	}
 
 	private JsonObject person(String uuid) {
@@ -1069,6 +1197,10 @@ public class RealmScreen extends Screen {
 			drawPicker(g, t, mouseX, mouseY);
 			return;
 		}
+		if (!people && this.pickingAnimal != null) {
+			drawAnimalPicker(g, t, mouseX, mouseY);
+			return;
+		}
 		if (list.isEmpty()) {
 			g.text(this.font, Component.translatable(people ? "kingdomquest.realm.no_people" : "kingdomquest.realm.no_animals"), mapX0() + 3, mapY0() + 3,
 					t.secondary(), false);
@@ -1139,7 +1271,9 @@ public class RealmScreen extends Screen {
 				int y = mapY0() + r * (CARD_H + CARD_GAP);
 				boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + CARD_H;
 				Ui.roundedFill(g, x, y, w, CARD_H, 3, over ? 0x40FFFFFF : 0x22FFFFFF);
-				net.minecraft.world.entity.LivingEntity m = people ? model(o.get("skin").getAsInt()) : animal(o.get("type").getAsString());
+				// an animal in its own looks (the coat he picked)
+				net.minecraft.world.entity.LivingEntity m = people ? model(o.get("skin").getAsInt())
+						: o.has("looks") && !o.getAsJsonArray("looks").isEmpty() ? lookModel(o, -1, -1) : animal(o.get("type").getAsString());
 				if (m != null) {
 					// an animal's figure is scaled to fit the card (a horse is bigger than a cat)
 					int size = people ? 21 : (int) Math.max(7, Math.min(23, 34 / Math.max(m.getBbHeight(), m.getBbWidth() * 1.2f)));
@@ -1201,6 +1335,18 @@ public class RealmScreen extends Screen {
 				send("realm_skin|" + this.picking + "|" + (looks.get(idx)[0] | this.pickArms << 24));
 				this.picking = null;
 				this.status = null;
+				this.rebuildWidgets();
+				return true;
+			}
+		} else if (this.tab == 3 && this.pickingAnimal != null && inMap(mx, my)) {
+			int[] pick = animalPick();
+			int col = (int) Math.floor((mx - mapX0() - 4) / CELL_W);
+			int row = (int) Math.floor((my - mapY0() - 16) / CELL_H);
+			int idx = (this.pickScroll + row) * pickCols() + col;
+			if (pick != null && col >= 0 && col < pickCols() && row >= 0 && row < pickRows() && idx < pick[1] && my >= mapY0() + 16) {
+				JsonObject part = animalById(this.pickingAnimal).getAsJsonArray("looks").get(pick[0]).getAsJsonObject();
+				send("realm_look|" + this.pickingAnimal + "|" + part.get("part").getAsString() + "|" + idx);
+				this.pickingAnimal = null;
 				this.rebuildWidgets();
 				return true;
 			}
@@ -1287,7 +1433,7 @@ public class RealmScreen extends Screen {
 			return true;
 		}
 		if (this.tab >= 2 && inMap(mouseX, mouseY) && scrollY != 0) {
-			if (this.picking != null) {
+			if (this.picking != null || this.pickingAnimal != null) {
 				this.pickScroll += scrollY > 0 ? -1 : 1;
 			} else {
 				this.scroll += (scrollY > 0 ? -1 : 1) * (cards && (this.tab == 2 || this.tab == 3) ? 1 : 3);

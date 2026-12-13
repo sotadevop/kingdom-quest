@@ -212,8 +212,24 @@ final class Realm {
 			e.addProperty("x", m.getBlockX());
 			e.addProperty("y", m.getBlockY());
 			e.addProperty("z", m.getBlockZ());
+			// the looks he can pick (user, 2026-12-13: "a brown horse named Rolli"): per part, how many and which now
+			JsonArray looks = new JsonArray();
+			for (AnimalLooks.Part part : AnimalLooks.parts(m)) {
+				JsonObject l = new JsonObject();
+				l.addProperty("part", part.id());
+				l.addProperty("now", part.index(m));
+				looks.add(l);
+			}
+			e.add("looks", looks);
 			animals.add(e);
 		}
+		// grouped by kind, A to Z within it, whatever they are named (user, 2026-12-13)
+		List<JsonObject> sorted = new java.util.ArrayList<>();
+		animals.forEach(e -> sorted.add(e.getAsJsonObject()));
+		sorted.sort(java.util.Comparator.<JsonObject, String>comparing(o -> o.get("type").getAsString())
+				.thenComparing(o -> o.get("name").getAsString(), String.CASE_INSENSITIVE_ORDER));
+		animals = new JsonArray();
+		sorted.forEach(animals::add);
 		j.add("people", people);
 		j.add("animals", animals);
 		ServerPlayNetworking.send(player, new RealmPayload(j.toString()));
@@ -407,6 +423,28 @@ final class Realm {
 				if (e instanceof KingdomNpc npc && player.getUUID().equals(here.owner()) && (!own || server.isSingleplayer())
 						&& (player.getUUID().equals(npc.lord()) || People.role(npc).contains(here.id().toString()))) {
 					npc.setSkin(skin);
+				}
+			}
+			case "realm_look" -> {
+				// an animal's vanilla look (user, 2026-12-13); a's: uuid, part, choice
+				if (a.length < 4 || !player.getUUID().equals(here.owner())) {
+					break;
+				}
+				Entity e;
+				try {
+					e = server.overworld().getEntity(UUID.fromString(a[1]));
+				} catch (IllegalArgumentException ex) {
+					break;
+				}
+				boolean ours = e != null && (People.role(e).contains(here.id().toString())
+						|| e instanceof net.minecraft.world.entity.TamableAnimal t && t.isOwnedBy(player));
+				AnimalLooks.Part part = ours ? AnimalLooks.part(e, a[2]) : null;
+				if (part != null) {
+					try {
+						AnimalLooks.apply(e, part, Integer.parseInt(a[3]));
+					} catch (NumberFormatException ex) {
+						break;
+					}
 				}
 			}
 			default -> {
