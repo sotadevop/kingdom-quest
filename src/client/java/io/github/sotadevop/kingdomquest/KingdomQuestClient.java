@@ -26,7 +26,7 @@ public class KingdomQuestClient implements ClientModInitializer {
 		net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(io.github.sotadevop.kingdomquest.npc.KingdomNpc.TYPE,
 				io.github.sotadevop.kingdomquest.client.NpcRenderer::new);
 		ClientPlayNetworking.registerGlobalReceiver(io.github.sotadevop.kingdomquest.kingdom.NoticePayload.TYPE,
-				(payload, context) -> net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(context.client().getToastManager(), NOTICE,
+				(payload, context) -> net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(context.client().gui.toastManager(), NOTICE,
 						payload.title(), payload.text()));
 		ClientPlayNetworking.registerGlobalReceiver(KingdomInfoPayload.TYPE, (payload, context) -> KingdomScreen.open(payload));
 		ClientPlayNetworking.registerGlobalReceiver(io.github.sotadevop.kingdomquest.kingdom.RealmPayload.TYPE,
