@@ -34,9 +34,6 @@ public class FoundingScreen extends Screen {
 	private EditBox name;
 	private EditBox search;
 	private Button save;
-	/** Gate side: {@link CharterData#AUTO} or a rotation ordinal; the button cycles Auto, north, east, south, west. */
-	private int gate;
-	private static final int[] GATES = {CharterData.AUTO, 2, 3, 0, 1};
 	/** The site's look (flat castle, hill castle, hill town) and the castle's shape (square; round comes later). */
 	private int look;
 	private int shape;
@@ -59,20 +56,12 @@ public class FoundingScreen extends Screen {
 		this.offhand = offhand;
 		this.icon = editing == null ? null : BuiltInRegistries.ITEM.getValue(editing.logo());
 		this.color = editing == null ? DyeColor.BLUE.getId() : editing.color();
-		this.gate = editing == null ? CharterData.AUTO : editing.gate();
 		this.look = editing == null ? 0 : editing.look();
 		this.shape = editing == null ? 0 : editing.shape();
 	}
 
 	private Component lookLabel() {
 		return Component.translatable("kingdomquest.founding.look", Component.translatable("kingdomquest.founding.look." + this.look));
-	}
-
-	private Component gateLabel() {
-		Component side = this.gate == CharterData.AUTO ? Component.translatable("kingdomquest.founding.gate.auto")
-				: Component.translatable("kingdomquest.side." + io.github.sotadevop.kingdomquest.kingdom.GateSite.side(
-						net.minecraft.world.level.block.Rotation.values()[this.gate]));
-		return Component.translatable("kingdomquest.founding.gate", side);
 	}
 
 	public static void open(ItemStack stack, boolean offhand) {
@@ -112,14 +101,7 @@ public class FoundingScreen extends Screen {
 		int buttonsY = this.top + this.h - 25;
 		int bw = Math.min(96, (this.w - 2 * PAD - 8) / 3);
 		int bx = this.left + (this.w - 3 * bw - 8) / 2;
-		this.addRenderableWidget(Button.builder(gateLabel(), b -> {
-			int i = 0;
-			while (i < GATES.length && GATES[i] != this.gate) {
-				i++;
-			}
-			this.gate = GATES[(i + 1) % GATES.length];
-			b.setMessage(gateLabel());
-		}).bounds(bx, buttonsY, bw, 18).tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("kingdomquest.founding.gate.tip"))).build());
+		// no gate button any more: the gate faces the lord as he places the blueprint (user, 2026-12-13)
 		// the site's look and the castle's shape: decided at the founding, every building and street is planned around them
 		int rowY = buttonsY - 22;
 		int half = (3 * bw + 8 - 4) / 2;
@@ -137,10 +119,10 @@ public class FoundingScreen extends Screen {
 				.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("kingdomquest.founding.shape.tip"))).build();
 		this.addRenderableWidget(shapeButton);
 		this.save = Button.builder(Component.translatable("kingdomquest.founding.confirm"), b -> save())
-				.bounds(bx + bw + 4, buttonsY, bw, 18).build();
+				.bounds(bx, buttonsY, half, 18).build();
 		this.addRenderableWidget(this.save);
 		this.addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> this.onClose())
-				.bounds(bx + 2 * bw + 8, buttonsY, bw, 18).build());
+				.bounds(bx + half + 4, buttonsY, half, 18).build());
 		filter();
 		updateSave();
 		this.setInitialFocus(this.name);
@@ -164,7 +146,7 @@ public class FoundingScreen extends Screen {
 	private void save() {
 		var id = BuiltInRegistries.ITEM.getKey(this.icon);
 		String text = this.name.getValue().strip();
-		ClientPlayNetworking.send(new FoundingPayload(new CharterData(text, this.color, id, this.gate, this.look, this.shape), this.offhand));
+		ClientPlayNetworking.send(new FoundingPayload(new CharterData(text, this.color, id, CharterData.AUTO, this.look, this.shape), this.offhand));
 		this.onClose();
 	}
 

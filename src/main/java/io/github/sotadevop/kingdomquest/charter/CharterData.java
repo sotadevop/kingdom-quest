@@ -12,8 +12,8 @@ import net.minecraft.resources.Identifier;
  *
  * @param color dye color id (0-15), used only as an accent
  * @param logo  block item shown as the kingdom's logo, together with {@code color}
- * @param gate  where the gate faces: -1 auto (the gentlest way in, chosen on founding), else the
- *              {@link net.minecraft.world.level.block.Rotation} ordinal of the settlement (user, 2026-11-19)
+ * @param gate  no longer used (kept so older charters still load): the gate faces the lord as he places the
+ *              blueprint (user, 2026-12-13); it was -1 auto or a {@link net.minecraft.world.level.block.Rotation} ordinal
  * @param look  the site's look (design 19.10): 0 flat castle, 1 hill castle (motte and bailey), 2 hill town
  * @param shape the castle's shape (19.11): 0 square, 1 round (planned, not built yet)
  */

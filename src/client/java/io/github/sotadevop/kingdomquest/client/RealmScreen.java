@@ -96,7 +96,11 @@ public class RealmScreen extends Screen {
 	public RealmScreen(RealmPayload payload, BlockPos heart) {
 		super(Component.translatable("kingdomquest.realm.title"));
 		this.data = JsonParser.parseString(payload.json()).getAsJsonObject();
-		this.heart = heart;
+		// the kingdom the map shows, as the server sent it: the realm opened with the map item before any kingdom menu
+		// knew no heart (0, 0, 0), so the server found no kingdom and every travel and visit did nothing (user,
+		// 2026-12-13: "teleport only works later or after a restart")
+		this.heart = this.data.has("hy") ? new BlockPos(this.data.get("hx").getAsInt(), this.data.get("hy").getAsInt(), this.data.get("hz").getAsInt())
+				: heart;
 		this.land = layer(this.data, "map");
 		this.plan = layer(this.data, "plan");
 		for (JsonElement e : arr("settlements")) {
@@ -789,13 +793,7 @@ public class RealmScreen extends Screen {
 				hover = n;
 			}
 		}
-		int px = sx(f, this.data.get("px").getAsInt());
-		int py = sy(f, this.data.get("pz").getAsInt());
-		if (inMap(px - 3, py - 3) && inMap(px + 3, py + 3)) {
-			g.fill(px - 3, py - 3, px + 3, py + 3, 0xFF101010);
-			g.fill(px - 2, py - 2, px + 2, py + 2, 0xFFFFFFFF);
-			label(g, Component.translatable("kingdomquest.realm.you").getString(), px + 6, py - 4, 0xFFFFFFFF);
-		}
+		you(g, f);
 		scaleBar(g, f);
 		vassalList(g);
 		label(g, Component.translatable("kingdomquest.realm.map_hint").getString(), mapX0() + 3, mapY0() + mapH() - 11, 0xFFE0E0E0);
@@ -890,13 +888,7 @@ public class RealmScreen extends Screen {
 			Ui.roundedFill(g, hx - 4, hy - 4, 8, 8, 4, 0xFF101010);
 			Ui.roundedFill(g, hx - 3, hy - 3, 6, 6, 3, 0xFFFF7020);
 		}
-		int px = sx(f, this.data.get("px").getAsInt());
-		int py = sy(f, this.data.get("pz").getAsInt());
-		if (inMap(px - 3, py - 3) && inMap(px + 3, py + 3)) {
-			g.fill(px - 3, py - 3, px + 3, py + 3, 0xFF101010);
-			g.fill(px - 2, py - 2, px + 2, py + 2, 0xFFFFFFFF);
-			label(g, Component.translatable("kingdomquest.realm.you").getString(), px + 6, py - 4, 0xFFFFFFFF);
-		}
+		you(g, f);
 		scaleBar(g, f);
 		if (latest != null) {
 			label(g, Component.translatable("kingdomquest.realm.latest", Component.translatable(latest.get("title").getAsString()), where(latest)).getString(),
@@ -928,6 +920,54 @@ public class RealmScreen extends Screen {
 			g.fill(x - 2, y - 2, x + 2, y + 2, 0xFF101010);
 			g.fill(x - 1, y - 1, x + 1, y + 1, color);
 		}
+	}
+
+	/**
+	 * The lord on the map: an arrow pointing where he looks (user, 2026-12-13), north up like the map. Drawn from the
+	 * player as he is now; the position the server sent is the fallback.
+	 */
+	private void you(GuiGraphicsExtractor g, double[] f) {
+		var p = Minecraft.getInstance().player;
+		double wx = p != null ? p.getX() : this.data.get("px").getAsInt();
+		double wz = p != null ? p.getZ() : this.data.get("pz").getAsInt();
+		int cx = sx(f, wx);
+		int cy = sy(f, wz);
+		if (!inMap(cx - 7, cy - 7) || !inMap(cx + 7, cy + 7)) {
+			return;
+		}
+		// Minecraft's yaw: 0 looks south (+z, down on the map), 90 west (-x, left)
+		double yaw = Math.toRadians(p != null ? p.getYRot() : 180);
+		double dx = -Math.sin(yaw), dy = Math.cos(yaw);
+		arrow(g, cx, cy, dx, dy, 7.5, 0xFF101010); // a dark rim
+		arrow(g, cx, cy, dx, dy, 5.5, 0xFFFFFFFF);
+		label(g, Component.translatable("kingdomquest.realm.you").getString(), cx + 8, cy - 4, 0xFFFFFFFF);
+	}
+
+	/** A filled arrowhead of size r around (cx, cy) pointing along (dx, dy), drawn pixel by pixel (the GUI has no triangles). */
+	private static void arrow(GuiGraphicsExtractor g, int cx, int cy, double dx, double dy, double r, int color) {
+		// tip ahead, two back corners, and a notch at the back so it reads as an arrow, not a triangle
+		double[] tip = {cx + dx * r, cy + dy * r};
+		double[] left = {cx - dx * r * 0.7 + dy * r * 0.75, cy - dy * r * 0.7 - dx * r * 0.75};
+		double[] right = {cx - dx * r * 0.7 - dy * r * 0.75, cy - dy * r * 0.7 + dx * r * 0.75};
+		double[] notch = {cx - dx * r * 0.25, cy - dy * r * 0.25};
+		int n = (int) Math.ceil(r);
+		for (int y = cy - n; y <= cy + n; y++) {
+			for (int x = cx - n; x <= cx + n; x++) {
+				double qx = x + 0.5, qy = y + 0.5;
+				if (inside(qx, qy, tip, left, notch) || inside(qx, qy, tip, notch, right)) {
+					g.fill(x, y, x + 1, y + 1, color);
+				}
+			}
+		}
+	}
+
+	private static boolean inside(double x, double y, double[] a, double[] b, double[] c) {
+		double d1 = (x - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (y - b[1]);
+		double d2 = (x - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (y - c[1]);
+		double d3 = (x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1]);
+		boolean neg = d1 < 0 || d2 < 0 || d3 < 0;
+		boolean pos = d1 > 0 || d2 > 0 || d3 > 0;
+		return !(neg && pos);
 	}
 
 	private String where(JsonObject b) {

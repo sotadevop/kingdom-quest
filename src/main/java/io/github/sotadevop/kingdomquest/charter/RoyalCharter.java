@@ -36,6 +36,7 @@ public final class RoyalCharter {
 	public static void register() {
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(output -> output.accept(ITEM));
 		PayloadTypeRegistry.serverboundPlay().register(FoundingPayload.TYPE, FoundingPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(CharterPinPayload.TYPE, CharterPinPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(FoundingPayload.TYPE, (payload, context) -> found(context.player(), payload));
 	}
 
@@ -57,7 +58,8 @@ public final class RoyalCharter {
 			return;
 		}
 		int color = Math.clamp(d.color(), 0, DyeColor.values().length - 1);
-		stack.set(DATA, new CharterData(name, color, d.logo(), Math.clamp(d.gate(), CharterData.AUTO, 3), Math.clamp(d.look(), 0, CharterData.LOOKS - 1),
+		// the gate always faces the lord as he places the blueprint (user, 2026-12-13): no side is stored any more
+		stack.set(DATA, new CharterData(name, color, d.logo(), CharterData.AUTO, Math.clamp(d.look(), 0, CharterData.LOOKS - 1),
 				Math.clamp(d.shape(), 0, 1)));
 	}
 }

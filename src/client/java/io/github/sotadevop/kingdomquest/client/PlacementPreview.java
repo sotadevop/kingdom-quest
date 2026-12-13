@@ -4,7 +4,6 @@ import io.github.sotadevop.kingdomquest.building.Layout;
 import io.github.sotadevop.kingdomquest.building.Template;
 import io.github.sotadevop.kingdomquest.charter.CharterData;
 import io.github.sotadevop.kingdomquest.charter.RoyalCharter;
-import io.github.sotadevop.kingdomquest.kingdom.GateSite;
 import io.github.sotadevop.kingdomquest.kingdom.SiteWork;
 import io.github.sotadevop.kingdomquest.kingdom.Style;
 import net.minecraft.client.Minecraft;
@@ -22,25 +21,74 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /**
- * While a sealed charter is held and aimed at the top of a block, works out the future kingdom on this spot (wall line
- * and moat edge on the real ground, gate side, region style) and hands it to {@link CharterHologram}, which draws the
- * ghost of the first camp, the glowing wall line and the table model of the finished castle. The action bar sums it up:
- * name, region style, gate side and what the ground is like. A red ring where it can't go.
+ * The charter's preview, worked out for a spot (wall line and moat edge on the real ground, gate side, region style)
+ * and handed to {@link CharterHologram}, which draws the ghost of the first camp, the glowing wall line and the table
+ * model of the finished castle. Two stages (user, 2026-12-13: the preview followed the crosshair and was gone when he
+ * looked up at the model):
+ * <ol>
+ * <li>aiming a sealed charter at the ground shows where the blueprint would go, the gate toward the player;</li>
+ * <li>once placed (the server says so) the blueprint stays where it is, whatever he looks at, until it is founded or
+ * removed.</li>
+ * </ol>
+ * The action bar sums it up: name, region style, gate side, what the ground is like and what a click does. A red ring
+ * where it can't go.
  */
 public final class PlacementPreview {
 	private static final int RED = 0xE03C3C;
 	private static int ticks;
+	/** The placed blueprint (null: none) and the charter it was placed with. */
+	private static volatile BlockPos pinHeart;
+	private static volatile Rotation pinRotation = Rotation.NONE;
+	private static volatile CharterData pinData;
 
 	private PlacementPreview() {
 	}
 
+	/** The server placed or removed the blueprint. */
+	public static void pin(io.github.sotadevop.kingdomquest.charter.CharterPinPayload p) {
+		Minecraft mc = Minecraft.getInstance();
+		if (p.on()) {
+			pinData = mc.player == null ? null : held(mc);
+			pinRotation = Rotation.values()[Math.floorMod(p.rotation(), 4)];
+			pinHeart = p.heart();
+		} else {
+			pinHeart = null;
+			CharterHologram.hide();
+		}
+	}
+
+	/** Whether a blueprint is placed (the charter's next use founds or removes it, the menu stays shut). */
+	public static boolean pinned() {
+		return pinHeart != null;
+	}
+
+	/** Leaving the world: the blueprint is gone (the server forgets it too). */
+	public static void forget() {
+		pinHeart = null;
+		pinData = null;
+		CharterHologram.hide();
+	}
+
+	private static CharterData held(Minecraft mc) {
+		ItemStack held = mc.player.getMainHandItem().is(RoyalCharter.ITEM) ? mc.player.getMainHandItem() : mc.player.getOffhandItem();
+		return held.is(RoyalCharter.ITEM) ? held.get(RoyalCharter.DATA) : null;
+	}
+
 	public static void tick(Minecraft mc) {
-		if (mc.player == null || mc.level == null || mc.isPaused() || ++ticks % 3 != 0 || !ClientConfig.placementPreview()) {
+		if (mc.player == null || mc.level == null || mc.isPaused() || ++ticks % 3 != 0) {
 			return;
 		}
-		ItemStack held = mc.player.getMainHandItem().is(RoyalCharter.ITEM) ? mc.player.getMainHandItem() : mc.player.getOffhandItem();
-		CharterData data = held.is(RoyalCharter.ITEM) ? held.get(RoyalCharter.DATA) : null;
-		if (data == null || mc.player.isShiftKeyDown()) {
+		CharterData data = held(mc);
+		BlockPos pinned = pinHeart;
+		if (pinned != null) {
+			// the placed blueprint: drawn wherever he looks, as long as he is in the Overworld
+			CharterData d = data != null ? data : pinData;
+			if (d != null && mc.level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
+				show(mc, pinned, pinRotation, d, data != null ? "kingdomquest.preview.placed" : null);
+			}
+			return;
+		}
+		if (data == null || mc.player.isShiftKeyDown() || !ClientConfig.placementPreview()) {
 			return;
 		}
 		if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK || hit.getDirection() != Direction.UP) {
@@ -56,14 +104,18 @@ public final class PlacementPreview {
 			}
 			return;
 		}
+		// the gate faces the player, as the server will place it (user, 2026-12-13)
 		Rotation facing = switch (mc.player.getDirection()) {
 			case EAST -> Rotation.CLOCKWISE_90;
 			case SOUTH -> Rotation.CLOCKWISE_180;
 			case WEST -> Rotation.COUNTERCLOCKWISE_90;
 			default -> Rotation.NONE;
 		};
-		// the side set in the charter's menu, or on Auto the gentlest way in, as the server will pick it
-		Rotation rotation = data.gate() < 0 ? GateSite.best(mc.level, heart, facing) : Rotation.values()[Math.min(data.gate(), 3)];
+		show(mc, heart, facing, data, "kingdomquest.preview.aim");
+	}
+
+	/** Works out the view for a heart and a rotation and shows it; {@code hint} (a lang key) goes on the action bar. */
+	private static void show(Minecraft mc, BlockPos heart, Rotation rotation, CharterData data, String hint) {
 		boolean round = data.shape() == 1;
 		int color = DyeColor.byId(data.color()).getTextureDiffuseColor() & 0xFFFFFF;
 		String style = Style.forBiome(mc.level.getBiome(heart).getRegisteredName());
@@ -119,12 +171,13 @@ public final class PlacementPreview {
 		gate[4] = 0;
 		gate[5] = out.getZ();
 		CharterHologram.show(new CharterHologram.View(heart, rotation, style, round, color, true, wall, moatEdge, gg == null ? new float[0] : gate));
-		if (ticks % 12 == 0) {
+		if (hint != null && ticks % 12 == 0) {
 			Component ground = Component.translatable(wet ? "kingdomquest.preview.ground_water"
 					: hi - lo > 10 ? "kingdomquest.preview.ground_steep" : "kingdomquest.preview.ground_ok");
 			Direction dir = rotation.rotate(Direction.SOUTH);
 			mc.player.sendOverlayMessage(Component.translatable("kingdomquest.preview.info", data.name(),
-					Component.translatable("kingdomquest.style." + style), Component.translatable("kingdomquest.dir." + dir.getSerializedName()), ground));
+					Component.translatable("kingdomquest.style." + style), Component.translatable("kingdomquest.dir." + dir.getSerializedName()), ground)
+					.append("  ·  ").append(Component.translatable(hint)));
 		}
 	}
 
