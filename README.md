@@ -4,6 +4,11 @@ Fabric mod for Minecraft 26.3. Found a settlement with a Royal Charter and grow 
 to a citadel; builders put up every building in front of you. Design: `claude/kingdom-design.md`
 in the Minecraft project.
 
+Founding: seal the charter in its menu, then right-click the ground to place the blueprint (the gate faces you, so
+walking on the way you look leads in through the gate). It stays drawn wherever you look; right-click again to found
+the kingdom, sneak + right-click to remove the blueprint. The camps outside the walls lie one per side: quarry west,
+lumber camp east, mine camp north.
+
 - Build: `./gradlew build` (Java 25). CI builds every push and publishes the jar to `ci-jar`.
 - `tools/buildings.py` generates every building template (JSON under `src/main/resources/kingdomquest/buildings`),
   including the road network, which is routed around the buildings. Run it after any change and commit the result.
