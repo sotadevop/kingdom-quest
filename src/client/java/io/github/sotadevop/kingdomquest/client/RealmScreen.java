@@ -791,12 +791,12 @@ public class RealmScreen extends Screen {
 	/** A pet kind's name: "Dog" for the wolf, else the game's own name of the animal. */
 	private static String kindName(String type) {
 		String own = "kingdomquest.pet.kind." + type;
-		return net.minecraft.client.resources.language.I18n.exists(own) ? Component.translatable(own).getString()
+		return net.minecraft.locale.Language.getInstance().has(own) ? Component.translatable(own).getString()
 				: Component.translatable("entity.minecraft." + type).getString();
 	}
 
 	/** Where an animal is; for a pet whether it follows, is at home, is coming back, or can be adopted. */
-	private String where(JsonObject o) {
+	private String whereNow(JsonObject o) {
 		if (o.has("ally")) {
 			return Component.translatable(o.get("here").getAsBoolean() ? "kingdomquest.realm.guard_with_you" : "kingdomquest.realm.guard_at_hall").getString();
 		}
@@ -1383,7 +1383,7 @@ public class RealmScreen extends Screen {
 			g.text(this.font, Text.fit(this.font, o.get("name").getAsString(), c[1] - c[0] - 6), c[0], ty, t.text(), false);
 			g.text(this.font, Text.fit(this.font, people ? o.get("role").getAsString() : o.has("pet") ? kindName(o.get("type").getAsString())
 					: o.get("type").getAsString(), c[2] - c[1] - 6), c[1], ty, t.secondary(), false);
-			g.text(this.font, Text.fit(this.font, where(o), c[3] - c[2] - 4), c[2], ty, t.secondary(), false);
+			g.text(this.font, Text.fit(this.font, whereNow(o), c[3] - c[2] - 4), c[2], ty, t.secondary(), false);
 			drawActions(g, actions(o, people), c[3], c[4], y + 1, ROW_H - 3, mouseX, mouseY, over, t);
 		}
 		scrollBar(g, list.size(), rows, this.scroll);
@@ -1433,7 +1433,7 @@ public class RealmScreen extends Screen {
 							mouseX, mouseY, m);
 				}
 				g.text(this.font, Text.fit(this.font, o.get("name").getAsString(), w - 6), x + 3, y + figBottom + 2, t.text(), false);
-				g.text(this.font, Text.fit(this.font, people ? o.get("role").getAsString() : where(o), w - 6), x + 3, y + figBottom + 12, t.secondary(), false);
+				g.text(this.font, Text.fit(this.font, people ? o.get("role").getAsString() : whereNow(o), w - 6), x + 3, y + figBottom + 12, t.secondary(), false);
 				drawCardActions(g, acts, x + 2, x + w - 2, y + CARD_H - 14, mouseX, mouseY, over, t);
 			}
 		}

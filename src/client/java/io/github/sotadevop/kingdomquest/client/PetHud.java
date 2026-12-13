@@ -57,7 +57,7 @@ public final class PetHud {
 
 	public static void render(GuiGraphicsExtractor g, DeltaTracker delta) {
 		Minecraft mc = Minecraft.getInstance();
-		if (pets.isEmpty() || !ClientConfig.petHud() || mc.options.hideGui || mc.player == null) {
+		if (pets.isEmpty() || !ClientConfig.petHud() || mc.player == null) {
 			return;
 		}
 		long now = System.currentTimeMillis();
