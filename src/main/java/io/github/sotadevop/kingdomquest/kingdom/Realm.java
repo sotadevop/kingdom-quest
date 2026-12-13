@@ -47,6 +47,8 @@ final class Realm {
 	static final String ARCHITECT = "architect";
 	static final String STEWARD = "steward";
 	static final String ITEM = "item";
+	/** The Pet Keeper: only the animals, on the pets, with the kinds to adopt. */
+	static final String KEEPER = "keeper";
 
 	static void send(ServerPlayer player, Settlement here) {
 		send(player, here, ITEM);
@@ -56,7 +58,7 @@ final class Realm {
 		MinecraftServer server = player.level().getServer();
 		ServerLevel level = server.overworld();
 		JsonObject j = new JsonObject();
-		j.addProperty("mode", List.of(ARCHITECT, STEWARD, ITEM).contains(mode) ? mode : ITEM);
+		j.addProperty("mode", List.of(ARCHITECT, STEWARD, ITEM, KEEPER).contains(mode) ? mode : ITEM);
 		j.addProperty("empire", empire(server, player));
 		j.addProperty("here", here.id().toString());
 		j.addProperty("lord", player.getUUID().equals(here.owner())); // only the lord changes how his people look
@@ -185,8 +187,8 @@ final class Realm {
 		for (KingdomNpc npc : level.getEntitiesOfClass(KingdomNpc.class, box, Entity::isAlive)) {
 			String role = People.role(npc);
 			boolean ours = role.contains(id) || player.getUUID().equals(npc.lord()) && !npc.role().equals("raider");
-			if (!ours || role.startsWith("raider")) {
-				continue;
+			if (!ours || role.startsWith("raider") || Guild.isAlly(npc)) {
+				continue; // his guild fighters are under "My guard"
 			}
 			JsonObject e = new JsonObject();
 			e.addProperty("uuid", npc.getUUID().toString());
@@ -205,7 +207,7 @@ final class Realm {
 		for (Mob m : level.getEntitiesOfClass(Mob.class, box, e -> e.isAlive() && !(e instanceof KingdomNpc))) {
 			String role = People.role(m);
 			boolean tamedHere = m instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame() && t.isOwnedBy(player);
-			if (!role.contains(id) && !tamedHere) {
+			if (!role.contains(id) && !tamedHere || role.startsWith("pet|")) {
 				continue;
 			}
 			JsonObject e = new JsonObject();
@@ -235,6 +237,10 @@ final class Realm {
 		sorted.forEach(animals::add);
 		j.add("people", people);
 		j.add("animals", animals);
+		// his pets, apart from the castle's animals (user, 2026-12-13); the Pet Keeper also lists the kinds to adopt
+		j.add("pets", Pets.list(server, here, KEEPER.equals(mode)));
+		j.add("guard", Guild.list(player));
+		j.addProperty("pets_level", here.level(Progression.KENNEL));
 		ServerPlayNetworking.send(player, new RealmPayload(j.toString()));
 	}
 
@@ -426,6 +432,46 @@ final class Realm {
 				if (e instanceof KingdomNpc npc && player.getUUID().equals(here.owner()) && (!own || server.isSingleplayer())
 						&& (player.getUUID().equals(npc.lord()) || People.role(npc).contains(here.id().toString()))) {
 					npc.setSkin(skin);
+				}
+			}
+			case "realm_pet" -> {
+				// a pet: "realm_pet|adopt|kind", call, home, armour, go; "realm_pet|look|kind|part|choice"
+				String[] p = action.split("\\|");
+				if (p.length < 3) {
+					break;
+				}
+				switch (p[1]) {
+					case "look" -> {
+						if (p.length >= 5) {
+							try {
+								Pets.look(player, here, p[2], p[3], Integer.parseInt(p[4]));
+							} catch (NumberFormatException ex) {
+								break;
+							}
+						}
+					}
+					case "go" -> {
+						Pets.visit(player, here, p[2]);
+						return; // the screen is closed
+					}
+					default -> Pets.act(player, here, p[1], p[2]);
+				}
+			}
+			case "realm_guard" -> {
+				// one of his guild fighters: "realm_guard|call|sword", home, go
+				String[] p = action.split("\\|");
+				if (p.length < 3 || !List.of(Guild.ROLES).contains(p[2])) {
+					break;
+				}
+				switch (p[1]) {
+					case "call" -> Guild.call(player, p[2]);
+					case "home" -> Guild.dismiss(player, p[2]);
+					case "go" -> {
+						Guild.visit(player, p[2]);
+						return;
+					}
+					default -> {
+					}
 				}
 			}
 			case "realm_look" -> {

@@ -120,6 +120,11 @@ final class Guild {
 
 	/** Brings every unlocked ally to the player: existing ones come over, missing ones (fallen) are replaced. */
 	static void call(ServerPlayer player) {
+		call(player, null);
+	}
+
+	/** As {@link #call(ServerPlayer)}, only the ally {@code only} ("sword", "archer", "mage") when not null. */
+	static void call(ServerPlayer player, String only) {
 		int n = unlocked(player);
 		if (n == 0) {
 			return;
@@ -127,7 +132,8 @@ final class Guild {
 		ServerLevel here = (ServerLevel) player.level();
 		List<KingdomNpc> mine = new ArrayList<>();
 		for (ServerLevel level : player.level().getServer().getAllLevels()) {
-			for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && isAlly(e))) {
+			for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && isAlly(e)
+					&& (only == null || e.role().equals(only)))) {
 				if (level == here) {
 					mine.add(npc);
 				} else {
@@ -137,6 +143,9 @@ final class Guild {
 		}
 		for (int i = 0; i < Math.min(n, ROLES.length); i++) { // levels 4-6 upgrade sword, archer, mage
 			String role = ROLES[i];
+			if (only != null && !role.equals(only)) {
+				continue;
+			}
 			KingdomNpc ally = mine.stream().filter(m -> m.role().equals(role)).findFirst().orElse(null);
 			double ox = player.getX() + (i - 1) * 1.5;
 			double oz = player.getZ() + 1.5;
@@ -161,6 +170,58 @@ final class Guild {
 				extra.discard();
 			}
 		}
-		People.say(player, NAMES[0], n == 1 ? "You called, my lord!" : "The guild answers your call!");
+		if (only == null) {
+			People.say(player, NAMES[0], n == 1 ? "You called, my lord!" : "The guild answers your call!");
+		}
+	}
+
+	/** One ally goes back to the guild hall (he comes again when called). */
+	static void dismiss(ServerPlayer player, String role) {
+		for (ServerLevel level : player.level().getServer().getAllLevels()) {
+			for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && e.role().equals(role))) {
+				level.sendParticles(ParticleTypes.POOF, npc.getX(), npc.getY() + 1, npc.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
+				npc.discard();
+			}
+		}
+	}
+
+	/** Teleports the lord to one of his allies, in the world the ally is in if it is the lord's own. */
+	static void visit(ServerPlayer player, String role) {
+		for (ServerLevel level : player.level().getServer().getAllLevels()) {
+			for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && e.role().equals(role))) {
+				if (level == player.level()) {
+					player.teleportTo(npc.getX() + 1, npc.getY(), npc.getZ());
+				} else if (level == level.getServer().overworld()) {
+					KingdomMap.goNear(player, npc.blockPosition());
+				}
+				return;
+			}
+		}
+	}
+
+	/** His guard for the People tab (user, 2026-12-13): every ally the guild has unlocked, with him or at the hall. */
+	static com.google.gson.JsonArray list(ServerPlayer player) {
+		com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+		int n = Math.min(unlocked(player), ROLES.length);
+		for (int i = 0; i < n; i++) {
+			String role = ROLES[i];
+			com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+			o.addProperty("ally", role);
+			o.addProperty("name", NAMES[i]);
+			o.addProperty("role", NAMES[i]);
+			o.addProperty("skin", 3 + i * 2);
+			o.addProperty("here", false);
+			for (ServerLevel level : player.level().getServer().getAllLevels()) {
+				for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && e.role().equals(role))) {
+					o.addProperty("here", true);
+					o.addProperty("skin", npc.skin());
+					o.addProperty("x", npc.getBlockX());
+					o.addProperty("y", npc.getBlockY());
+					o.addProperty("z", npc.getBlockZ());
+				}
+			}
+			out.add(o);
+		}
+		return out;
 	}
 }

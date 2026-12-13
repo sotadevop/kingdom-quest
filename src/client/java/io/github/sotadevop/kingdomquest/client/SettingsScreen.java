@@ -34,6 +34,8 @@ public final class SettingsScreen extends Screen {
 				.create(x, y + ROW, BUTTON_WIDTH, 20, Component.literal("Menu colors"), (b, v) -> ClientConfig.setTheme(v)));
 		addRenderableWidget(CycleButton.onOffBuilder(ClientConfig.placementPreview())
 				.create(x, y + 2 * ROW, BUTTON_WIDTH, 20, Component.literal("Founding preview"), (b, v) -> ClientConfig.setPlacementPreview(v)));
+		addRenderableWidget(CycleButton.onOffBuilder(ClientConfig.petHud())
+				.create(x, y + 3 * ROW, BUTTON_WIDTH, 20, Component.literal("Pet HUD"), (b, v) -> ClientConfig.setPetHud(v)));
 		addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose()).bounds(x, this.height - 40, BUTTON_WIDTH, 20).build());
 	}
 

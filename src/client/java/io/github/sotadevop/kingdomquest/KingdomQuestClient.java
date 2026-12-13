@@ -8,6 +8,7 @@ import io.github.sotadevop.kingdomquest.kingdom.KingdomInfoPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.resources.Identifier;
 
 /** Client entry point: item screens, the kingdom menu and the placement preview. */
 public class KingdomQuestClient implements ClientModInitializer {
@@ -41,6 +42,12 @@ public class KingdomQuestClient implements ClientModInitializer {
 				(payload, context) -> context.client().setScreenAndShow(new io.github.sotadevop.kingdomquest.client.TramScreen(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(io.github.sotadevop.kingdomquest.kingdom.ChroniclePayload.TYPE,
 				(payload, context) -> context.client().setScreenAndShow(new io.github.sotadevop.kingdomquest.client.ChronicleScreen(payload, io.github.sotadevop.kingdomquest.client.Nav.take())));
+		ClientPlayNetworking.registerGlobalReceiver(io.github.sotadevop.kingdomquest.kingdom.PetHudPayload.TYPE,
+				(payload, context) -> io.github.sotadevop.kingdomquest.client.PetHud.update(payload.json()));
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("kingdomquest", "pets"),
+				io.github.sotadevop.kingdomquest.client.PetHud::render);
+		net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
+				io.github.sotadevop.kingdomquest.client.PetHud.forget());
 		ClientTickEvents.END_CLIENT_TICK.register(PlacementPreview::tick);
 		io.github.sotadevop.kingdomquest.client.CharterHologram.register();
 	}

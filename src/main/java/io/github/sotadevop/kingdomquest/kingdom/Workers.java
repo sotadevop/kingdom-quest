@@ -30,6 +30,8 @@ final class Workers {
 			new Spec("farm", 1, "Farmer", "iron_hoe", 26, 11, "The fields are growing well. The harvest goes to the storehouse."),
 			new Spec("farm", 2, "Shepherd", "shears", 39, 11, "The sheep are fat and happy. Wool, eggs and meat for the storehouse."),
 			new Spec("stables", 1, "Stable Hand", "lead", 47, 25, "The horses are brushed and fed, my lord."),
+			// adopt pets here and see to them (user, 2026-12-13)
+			new Spec(Progression.KENNEL, 1, "Pet Keeper", "lead", 52, 15, "Every animal here has a warm bed and a full bowl. Which one would you like?"),
 			new Spec("apiary", 1, "Beekeeper", "glass_bottle", 52, 11, "Mind the bees! The honey goes to the storehouse."),
 			new Spec("smith", 1, "Blacksmith", "iron_ingot", -12, 9, "Iron in, steel out. Fresh ingots go to the storehouse."),
 			new Spec("wood", 1, "Lumberjack", "iron_axe", -29, 20, "Plenty of logs stacked and ready."),
@@ -347,6 +349,13 @@ final class Workers {
 				People.say(player, name, Defense.status(player.level().getServer(), s));
 			}
 			return true;
+		}
+		if (name.equals("Pet Keeper")) {
+			Settlement s = Settlements.nearestOwned(player);
+			if (s != null && s.owner().equals(player.getUUID())) {
+				Realm.send(player, s, Realm.KEEPER); // the pets to adopt and his own (no chat line: the window says it)
+				return true;
+			}
 		}
 		for (Spec spec : SPECS) {
 			if (spec.name().equals(name)) {

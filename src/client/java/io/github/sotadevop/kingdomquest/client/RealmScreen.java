@@ -87,6 +87,10 @@ public class RealmScreen extends Screen {
 	private int scroll;
 	/** People as cards with their 3D figure instead of rows (user, 2026-11-18; the default since 2026-11-25); remembered while the game runs. */
 	private static boolean cards = true;
+	/** The Animals tab shows his pets instead of the castle's animals (user, 2026-12-13); remembered while the game runs. */
+	private static boolean petsView;
+	/** The People tab shows his guild fighters instead of the castle's people (user, 2026-12-13). */
+	private static boolean guardView;
 	/** The person whose look is being chosen (the skin picker is shown over the list), or null. */
 	private String picking;
 	/** The animal whose look is being chosen, and which part of it (coat, collar). */
@@ -122,6 +126,20 @@ public class RealmScreen extends Screen {
 		this.heart = this.data.has("hy") ? new BlockPos(this.data.get("hx").getAsInt(), this.data.get("hy").getAsInt(), this.data.get("hz").getAsInt())
 				: heart;
 		this.mode = this.data.has("mode") ? this.data.get("mode").getAsString() : "item";
+		for (JsonElement e : arr("pets")) {
+			// a pet in the lists: known by its kind, named by its kind until adopted
+			JsonObject o = e.getAsJsonObject();
+			String type = o.get("type").getAsString();
+			o.addProperty("uuid", "pet:" + type);
+			o.addProperty("pet", true);
+			if (o.get("name").getAsString().isEmpty()) {
+				o.addProperty("name", kindName(type));
+			}
+		}
+		for (JsonElement e : arr("guard")) {
+			JsonObject o = e.getAsJsonObject();
+			o.addProperty("uuid", "guard:" + o.get("ally").getAsString());
+		}
 		this.land = layer(this.data, "map");
 		this.plan = layer(this.data, "plan");
 		for (JsonElement e : arr("settlements")) {
@@ -145,6 +163,9 @@ public class RealmScreen extends Screen {
 		BlockPos heart = r != null ? r.heart : KingdomScreen.lastHeart();
 		RealmScreen next = new RealmScreen(payload, heart);
 		next.parent = r != null ? r.parent : Nav.take();
+		if (r == null && "keeper".equals(next.mode)) {
+			petsView = true; // the Pet Keeper shows the pets
+		}
 		if (r != null) {
 			next.mode = r.mode; // a refresh after an action: the same view
 
@@ -194,6 +215,7 @@ public class RealmScreen extends Screen {
 		return switch (this.mode) {
 			case "architect" -> new int[] {0, 1};
 			case "steward" -> new int[] {0, 2, 3};
+			case "keeper" -> new int[] {3};
 			default -> new int[] {0, 1, 2, 3};
 		};
 	}
@@ -380,6 +402,40 @@ public class RealmScreen extends Screen {
 				this.scroll = 0;
 				this.rebuildWidgets();
 			}).bounds(this.left + 8, fy, 70, 18).build()));
+			if (this.tab == 2) {
+				// the castle's people or his own guard (the guild's fighters)
+				Button castle = Button.builder(Component.translatable("kingdomquest.realm.castle_people"), b -> {
+					guardView = false;
+					this.scroll = 0;
+					this.rebuildWidgets();
+				}).bounds(this.left + 82, fy, 84, 18).build();
+				castle.active = guardView;
+				this.themed.add(this.addRenderableWidget(castle));
+				Button guard = Button.builder(Component.translatable("kingdomquest.realm.my_guard"), b -> {
+					guardView = true;
+					this.scroll = 0;
+					this.rebuildWidgets();
+				}).bounds(this.left + 168, fy, 64, 18).build();
+				guard.active = !guardView;
+				this.themed.add(this.addRenderableWidget(guard));
+			}
+			if (this.tab == 3) {
+				// the castle's animals or his own pets, side by side like tabs
+				Button castle = Button.builder(Component.translatable("kingdomquest.realm.castle_animals"), b -> {
+					petsView = false;
+					this.scroll = 0;
+					this.rebuildWidgets();
+				}).bounds(this.left + 82, fy, 84, 18).build();
+				castle.active = petsView;
+				this.themed.add(this.addRenderableWidget(castle));
+				Button pets = Button.builder(Component.translatable("kingdomquest.realm.my_pets"), b -> {
+					petsView = true;
+					this.scroll = 0;
+					this.rebuildWidgets();
+				}).bounds(this.left + 168, fy, 64, 18).build();
+				pets.active = !petsView;
+				this.themed.add(this.addRenderableWidget(pets));
+			}
 		}
 		// Done closes; Back goes to where the realm was opened from (user, 2026-12-13)
 		this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> this.onClose())
@@ -440,6 +496,38 @@ public class RealmScreen extends Screen {
 		if (!lord()) {
 			return out;
 		}
+		if (o.has("ally")) {
+			// one of his guild fighters: call him, or send him back to the hall and go to him
+			if (o.get("here").getAsBoolean()) {
+				out.add("home");
+				out.add("go");
+			} else {
+				out.add("call");
+			}
+			return out;
+		}
+		if (o.has("pet")) {
+			// a pet: first row call or send home, armour; then look, name, go
+			if (!o.get("adopted").getAsBoolean()) {
+				if (o.get("open").getAsBoolean() && "keeper".equals(this.mode)) {
+					out.add("adopt");
+				}
+				return out;
+			}
+			boolean here = o.get("here").getAsBoolean();
+			out.add("follow".equals(o.get("mode").getAsString()) ? "home" : "call");
+			if (o.get("armour").getAsBoolean()) {
+				out.add("armour");
+			}
+			if (here && o.has("looks") && !o.getAsJsonArray("looks").isEmpty()) {
+				out.add("look");
+			}
+			out.add("name");
+			if (here) {
+				out.add("go");
+			}
+			return out;
+		}
 		if (people && canChange(o) || !people && o.has("looks") && !o.getAsJsonArray("looks").isEmpty()) {
 			out.add("look");
 		}
@@ -468,9 +556,11 @@ public class RealmScreen extends Screen {
 	/** A card's buttons: with three, the first gets the upper row to itself and the others share the lower one. */
 	private static int[][] cardBoxes(int n, int x0, int x1, int yLast) {
 		int[][] out = new int[n][];
-		int first = n == 3 ? 1 : 0;
-		if (first == 1) {
-			out[0] = new int[] {x0, yLast - 14, x1 - x0, 12};
+		// three: one on top and two below; four or five (a pet's): two on top, the rest below
+		int first = n == 3 ? 1 : n >= 4 ? 2 : 0;
+		for (int i = 0; i < first; i++) {
+			int w = (x1 - x0) / first;
+			out[i] = new int[] {x0 + i * w, yLast - 14, w - 2, 12};
 		}
 		int m = n - first;
 		for (int i = 0; i < m; i++) {
@@ -514,6 +604,32 @@ public class RealmScreen extends Screen {
 
 	/** Runs an action of a person or animal from the lists. */
 	private void act(String action, JsonObject o, boolean people) {
+		if (o.has("ally")) {
+			send("realm_guard|" + action + "|" + o.get("ally").getAsString());
+			if (action.equals("go")) {
+				this.onClose();
+			}
+			return;
+		}
+		if (o.has("pet")) {
+			String type = o.get("type").getAsString();
+			switch (action) {
+				case "name" -> this.minecraft.setScreenAndShow(new NameScreen(new io.github.sotadevop.kingdomquest.kingdom.NamePayload(this.heart,
+						"pet_" + type, o.get("name").getAsString())));
+				case "go" -> {
+					send("realm_pet|go|" + type);
+					this.onClose();
+				}
+				case "look" -> {
+					this.pickingAnimal = "pet:" + type;
+					this.pickPart = 0;
+					this.pickScroll = 0;
+					this.rebuildWidgets();
+				}
+				default -> send("realm_pet|" + action + "|" + type);
+			}
+			return;
+		}
 		switch (action) {
 			case "look" -> {
 				if (!people) {
@@ -565,7 +681,7 @@ public class RealmScreen extends Screen {
 
 	/** Column edges of the list: name, role, where, look (the look column only for the lord's people). */
 	private int[] columns(boolean people) {
-		int lookW = lord() ? 96 : 0; // the actions: look, name, go
+		int lookW = lord() ? (!people && petsView ? 170 : 96) : 0; // the actions: look, name, go (a pet's up to five)
 		int whereW = 74;
 		int rest = mapW() - lookW - whereW - 12;
 		int nameW = rest * 11 / 20;
@@ -672,8 +788,33 @@ public class RealmScreen extends Screen {
 		}
 	}
 
+	/** A pet kind's name: "Dog" for the wolf, else the game's own name of the animal. */
+	private static String kindName(String type) {
+		String own = "kingdomquest.pet.kind." + type;
+		return net.minecraft.client.resources.language.I18n.exists(own) ? Component.translatable(own).getString()
+				: Component.translatable("entity.minecraft." + type).getString();
+	}
+
+	/** Where an animal is; for a pet whether it follows, is at home, is coming back, or can be adopted. */
+	private String where(JsonObject o) {
+		if (o.has("ally")) {
+			return Component.translatable(o.get("here").getAsBoolean() ? "kingdomquest.realm.guard_with_you" : "kingdomquest.realm.guard_at_hall").getString();
+		}
+		if (!o.has("pet")) {
+			return direction(o.get("x").getAsInt(), o.get("z").getAsInt());
+		}
+		if (!o.get("adopted").getAsBoolean()) {
+			return o.get("open").getAsBoolean() ? Component.translatable("kingdomquest.realm.pet_adopt").getString()
+					: Component.translatable("kingdomquest.realm.pet_locked", o.get("level").getAsInt()).getString();
+		}
+		if (o.get("left").getAsInt() > 0) {
+			return Component.translatable("kingdomquest.realm.pet_back_in", o.get("left").getAsInt()).getString();
+		}
+		return Component.translatable("follow".equals(o.get("mode").getAsString()) ? "kingdomquest.realm.pet_follows" : "kingdomquest.realm.pet_home").getString();
+	}
+
 	private JsonObject animalById(String uuid) {
-		for (JsonElement e : arr("animals")) {
+		for (JsonElement e : arr(uuid.startsWith("pet:") ? "pets" : "animals")) {
 			if (e.getAsJsonObject().get("uuid").getAsString().equals(uuid)) {
 				return e.getAsJsonObject();
 			}
@@ -965,8 +1106,8 @@ public class RealmScreen extends Screen {
 		switch (this.tab) {
 			case 0 -> drawMap(g, mouseX, mouseY, t);
 			case 1 -> drawPlot(g, mouseX, mouseY, t);
-			case 2 -> drawList(g, arr("people"), true, t, mouseX, mouseY);
-			default -> drawList(g, arr("animals"), false, t, mouseX, mouseY);
+			case 2 -> drawList(g, arr(guardView ? "guard" : "people"), true, t, mouseX, mouseY);
+			default -> drawList(g, arr(petsView ? "pets" : "animals"), false, t, mouseX, mouseY);
 		}
 	}
 
@@ -1210,8 +1351,9 @@ public class RealmScreen extends Screen {
 			return;
 		}
 		if (list.isEmpty()) {
-			g.text(this.font, Component.translatable(people ? "kingdomquest.realm.no_people" : "kingdomquest.realm.no_animals"), mapX0() + 3, mapY0() + 3,
-					t.secondary(), false);
+			String empty = people ? guardView ? "kingdomquest.realm.no_guard" : "kingdomquest.realm.no_people" : !petsView ? "kingdomquest.realm.no_animals"
+					: this.data.has("pets_level") && this.data.get("pets_level").getAsInt() > 0 ? "kingdomquest.realm.no_pets" : "kingdomquest.realm.no_pets_unlocked";
+			g.text(this.font, Text.fit(this.font, Component.translatable(empty).getString(), mapW() - 6), mapX0() + 3, mapY0() + 3, t.secondary(), false);
 			return;
 		}
 		if (cards) {
@@ -1239,13 +1381,13 @@ public class RealmScreen extends Screen {
 			g.fill(mapX0(), y, mapX0() + mapW(), y + ROW_H - 1, over ? 0x30FFFFFF : (idx % 2 == 0 ? 0x10FFFFFF : 0));
 			int ty = y + 4;
 			g.text(this.font, Text.fit(this.font, o.get("name").getAsString(), c[1] - c[0] - 6), c[0], ty, t.text(), false);
-			g.text(this.font, Text.fit(this.font, people ? o.get("role").getAsString() : o.get("type").getAsString(), c[2] - c[1] - 6), c[1], ty,
-					t.secondary(), false);
-			g.text(this.font, Text.fit(this.font, direction(o.get("x").getAsInt(), o.get("z").getAsInt()), c[3] - c[2] - 4), c[2], ty, t.secondary(), false);
+			g.text(this.font, Text.fit(this.font, people ? o.get("role").getAsString() : o.has("pet") ? kindName(o.get("type").getAsString())
+					: o.get("type").getAsString(), c[2] - c[1] - 6), c[1], ty, t.secondary(), false);
+			g.text(this.font, Text.fit(this.font, where(o), c[3] - c[2] - 4), c[2], ty, t.secondary(), false);
 			drawActions(g, actions(o, people), c[3], c[4], y + 1, ROW_H - 3, mouseX, mouseY, over, t);
 		}
 		scrollBar(g, list.size(), rows, this.scroll);
-		if (hover != null) {
+		if (hover != null && hover.has("x")) {
 			g.setTooltipForNextFrame(this.font, Component.literal(hover.get("x").getAsInt() + " " + hover.get("y").getAsInt() + " " + hover.get("z").getAsInt()),
 					mouseX, mouseY);
 		}
@@ -1280,17 +1422,19 @@ public class RealmScreen extends Screen {
 				boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + CARD_H;
 				Ui.roundedFill(g, x, y, w, CARD_H, 3, over ? 0x40FFFFFF : 0x22FFFFFF);
 				// an animal in its own looks (the coat he picked)
+				List<String> acts = actions(o, people);
+				int figBottom = acts.size() > 3 ? 36 : 48; // a pet's two rows of buttons take room from its figure
 				net.minecraft.world.entity.LivingEntity m = people ? model(o.get("skin").getAsInt())
 						: o.has("looks") && !o.getAsJsonArray("looks").isEmpty() ? lookModel(o, -1, -1) : animal(o.get("type").getAsString());
 				if (m != null) {
 					// an animal's figure is scaled to fit the card (a horse is bigger than a cat)
 					int size = people ? 21 : (int) Math.max(7, Math.min(23, 34 / Math.max(m.getBbHeight(), m.getBbWidth() * 1.2f)));
-					InventoryScreen.extractEntityInInventoryFollowsMouse(g, x + 2, y + 2, x + w - 2, y + 48, size, 0.0625f, mouseX, mouseY, m);
+					InventoryScreen.extractEntityInInventoryFollowsMouse(g, x + 2, y + 2, x + w - 2, y + figBottom, figBottom == 48 ? size : size * 3 / 4, 0.0625f,
+							mouseX, mouseY, m);
 				}
-				g.text(this.font, Text.fit(this.font, o.get("name").getAsString(), w - 6), x + 3, y + 50, t.text(), false);
-				g.text(this.font, Text.fit(this.font, people ? o.get("role").getAsString() : direction(o.get("x").getAsInt(), o.get("z").getAsInt()), w - 6), x + 3,
-						y + 60, t.secondary(), false);
-				drawCardActions(g, actions(o, people), x + 2, x + w - 2, y + CARD_H - 14, mouseX, mouseY, over, t);
+				g.text(this.font, Text.fit(this.font, o.get("name").getAsString(), w - 6), x + 3, y + figBottom + 2, t.text(), false);
+				g.text(this.font, Text.fit(this.font, people ? o.get("role").getAsString() : where(o), w - 6), x + 3, y + figBottom + 12, t.secondary(), false);
+				drawCardActions(g, acts, x + 2, x + w - 2, y + CARD_H - 14, mouseX, mouseY, over, t);
 			}
 		}
 		scrollBar(g, totalRows, rows, this.scroll);
@@ -1353,14 +1497,16 @@ public class RealmScreen extends Screen {
 			int idx = (this.pickScroll + row) * pickCols() + col;
 			if (pick != null && col >= 0 && col < pickCols() && row >= 0 && row < pickRows() && idx < pick[1] && my >= mapY0() + 16) {
 				JsonObject part = animalById(this.pickingAnimal).getAsJsonArray("looks").get(pick[0]).getAsJsonObject();
-				send("realm_look|" + this.pickingAnimal + "|" + part.get("part").getAsString() + "|" + idx);
+				send(this.pickingAnimal.startsWith("pet:")
+						? "realm_pet|look|" + this.pickingAnimal.substring(4) + "|" + part.get("part").getAsString() + "|" + idx
+						: "realm_look|" + this.pickingAnimal + "|" + part.get("part").getAsString() + "|" + idx);
 				this.pickingAnimal = null;
 				this.rebuildWidgets();
 				return true;
 			}
 		} else if ((this.tab == 2 || this.tab == 3) && inMap(mx, my)) {
 			boolean people = this.tab == 2;
-			JsonArray list = arr(people ? "people" : "animals");
+			JsonArray list = arr(people ? guardView ? "guard" : "people" : petsView ? "pets" : "animals");
 			JsonObject hit = null;
 			String action = null;
 			if (cards) {

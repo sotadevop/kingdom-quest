@@ -27,6 +27,8 @@ public final class ClientConfig {
 		boolean peopleDots = true;
 		/** The pink dots (animals) on the realm's plan. */
 		boolean animalDots = true;
+		/** The boxes of the pets that follow him, top left. */
+		boolean petHud = true;
 		/** How many blueprints were placed: the controls are shown on screen only the first few times (renamed when they changed). */
 		int blueprintHints = 0;
 	}
@@ -124,6 +126,15 @@ public final class ClientConfig {
 
 	public static void setAnimalDots(boolean on) {
 		values.animalDots = on;
+		save();
+	}
+
+	public static boolean petHud() {
+		return values.petHud;
+	}
+
+	public static void setPetHud(boolean on) {
+		values.petHud = on;
 		save();
 	}
 }

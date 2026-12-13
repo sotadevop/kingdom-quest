@@ -47,11 +47,20 @@ final class People {
 	private People() {
 	}
 
+	/** Whether {@code pet} belongs to a settlement of {@code player}. */
+	private static boolean ownPet(Entity pet, ServerPlayer player) {
+		String[] p = role(pet).split("\\|");
+		return p.length == 3 && Settlements.all(player.level().getServer()).stream()
+				.anyMatch(s -> s.id().toString().equals(p[1]) && s.owner().equals(player.getUUID()));
+	}
+
 	static void register() {
 		// our people can't be hurt
 		// and a guard isn't hurt by his own lord (he doesn't turn on him either; he stays at his post)
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> !role(entity).startsWith(ARCHITECT) && !role(entity).startsWith(WORKER)
-				&& !role(entity).startsWith("pet|") && !(entity instanceof KingdomNpc n && n.lord() != null && source.getEntity() != null
+				// pets can fall (they come back, see Pets), only not by their own lord's hand
+				&& !(role(entity).startsWith("pet|") && source.getEntity() instanceof ServerPlayer hitter && ownPet(entity, hitter))
+				&& !(entity instanceof KingdomNpc n && n.lord() != null && source.getEntity() != null
 				&& n.lord().equals(source.getEntity().getUUID()) && (n.role().equals("guard") || Guild.isAlly(n))));
 		UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
 			if (!(player instanceof ServerPlayer sp) || !(entity instanceof KingdomNpc npc)) {

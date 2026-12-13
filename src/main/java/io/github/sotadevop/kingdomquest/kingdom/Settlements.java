@@ -135,6 +135,7 @@ public final class Settlements {
 		MarketDay.register();
 		Realm.registerMapTable();
 		Animals.register();
+		Pets.register();
 		Tournament.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) ->
 				!(level instanceof ServerLevel server) || !(player instanceof ServerPlayer sp) || allowBreak(server, sp, pos));
@@ -2747,7 +2748,6 @@ public final class Settlements {
 			}
 			if (server.getTickCount() % 1200 == 0) {
 				Defense.guards(server.overworld(), s);
-				Collections.pets(server, s);
 				Collections.trophies(server, s);
 				Collections.lair(server, s);
 				Companion.tick(server);
