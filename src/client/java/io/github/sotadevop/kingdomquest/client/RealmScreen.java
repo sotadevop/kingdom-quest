@@ -788,6 +788,20 @@ public class RealmScreen extends Screen {
 		}
 	}
 
+	/** His pets; at the Pet Keeper also the kinds he can adopt and those still to come. */
+	private JsonArray pets() {
+		if ("keeper".equals(this.mode)) {
+			return arr("pets");
+		}
+		JsonArray out = new JsonArray();
+		for (JsonElement e : arr("pets")) {
+			if (e.getAsJsonObject().get("adopted").getAsBoolean()) {
+				out.add(e);
+			}
+		}
+		return out;
+	}
+
 	/** A pet kind's name: "Dog" for the wolf, else the game's own name of the animal. */
 	private static String kindName(String type) {
 		String own = "kingdomquest.pet.kind." + type;
@@ -1107,7 +1121,7 @@ public class RealmScreen extends Screen {
 			case 0 -> drawMap(g, mouseX, mouseY, t);
 			case 1 -> drawPlot(g, mouseX, mouseY, t);
 			case 2 -> drawList(g, arr(guardView ? "guard" : "people"), true, t, mouseX, mouseY);
-			default -> drawList(g, arr(petsView ? "pets" : "animals"), false, t, mouseX, mouseY);
+			default -> drawList(g, petsView ? pets() : arr("animals"), false, t, mouseX, mouseY);
 		}
 	}
 
@@ -1506,7 +1520,7 @@ public class RealmScreen extends Screen {
 			}
 		} else if ((this.tab == 2 || this.tab == 3) && inMap(mx, my)) {
 			boolean people = this.tab == 2;
-			JsonArray list = arr(people ? guardView ? "guard" : "people" : petsView ? "pets" : "animals");
+			JsonArray list = people ? arr(guardView ? "guard" : "people") : petsView ? pets() : arr("animals");
 			JsonObject hit = null;
 			String action = null;
 			if (cards) {

@@ -238,7 +238,7 @@ final class Realm {
 		j.add("people", people);
 		j.add("animals", animals);
 		// his pets, apart from the castle's animals (user, 2026-12-13); the Pet Keeper also lists the kinds to adopt
-		j.add("pets", Pets.list(server, here, KEEPER.equals(mode)));
+		j.add("pets", Pets.list(server, here, true)); // the screen shows the kinds to adopt only at the Pet Keeper
 		j.add("guard", Guild.list(player));
 		j.addProperty("pets_level", here.level(Progression.KENNEL));
 		ServerPlayNetworking.send(player, new RealmPayload(j.toString()));
