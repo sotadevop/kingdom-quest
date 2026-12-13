@@ -309,8 +309,49 @@ public final class Settlements {
 	}
 
 	private static void sendBlueprint(ServerPlayer player, Pending p) {
-		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new io.github.sotadevop.kingdomquest.charter.CharterPinPayload(p != null,
-				p == null ? BlockPos.ZERO : p.heart(), p == null ? 0 : p.rotation().ordinal()));
+		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, io.github.sotadevop.kingdomquest.charter.CharterPinPayload.off());
+	}
+
+	/** How far around the camp the preview shows the land: the square the founding shapes at once. */
+	private static final int PREVIEW_RADIUS = 24;
+
+	/**
+	 * The blueprint with the land the founding will shape for the first camp (user, 2026-12-13: "see the final product
+	 * of the first camp, with the terrain added or removed"): the site is planned as the founding plans it, nothing in
+	 * the world changes. If planning fails, the blueprint comes without the land.
+	 */
+	private static void sendBlueprint(ServerPlayer player, Pending p, CharterData data) {
+		ServerLevel level = (ServerLevel) player.level();
+		BlockPos heart = p.heart();
+		int r = PREVIEW_RADIUS, size = 2 * r + 1;
+		byte[] natural = new byte[size * size];
+		byte[] shaped = new byte[size * size];
+		java.util.Arrays.fill(natural, io.github.sotadevop.kingdomquest.charter.CharterPinPayload.SAME);
+		java.util.Arrays.fill(shaped, io.github.sotadevop.kingdomquest.charter.CharterPinPayload.SAME);
+		try {
+			Grade.Planned plan = Grade.plan(level, p.heart(), p.rotation(), data.look(), data.shape() == 1);
+			heart = plan.heart();
+			Settlement camp = new Settlement(UUID.randomUUID(), player.getUUID(), data.name(), data.color(), data.logo(), "", heart,
+					p.rotation().ordinal(), Map.of(Settlement.MAIN, 1), "", Settlement.MAIN, 0, Map.of(), Map.of());
+			plan.grade().stage(camp); // the tent's yard, as the founding stages it
+			for (int dx = -r; dx <= r; dx++) {
+				for (int dz = -r; dz <= r; dz++) {
+					int x = heart.getX() + dx, z = heart.getZ() + dz;
+					int target = plan.grade().shapedTop(x, z);
+					int[] land = Grade.land(level, x, z); // {ground, water surface}
+					if (target == Integer.MIN_VALUE || target == land[0] || land[1] > land[0]) {
+						continue; // unchanged, or under water (the island work isn't drawn)
+					}
+					int c = (dx + r) * size + (dz + r);
+					natural[c] = (byte) Math.clamp(land[0] - heart.getY(), -127, 127);
+					shaped[c] = (byte) Math.clamp(target - heart.getY(), -127, 127);
+				}
+			}
+		} catch (RuntimeException e) {
+			KingdomQuest.LOG.warn("Charter preview: the site could not be planned at {}", p.heart(), e);
+		}
+		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new io.github.sotadevop.kingdomquest.charter.CharterPinPayload(true,
+				heart, p.rotation().ordinal(), r, natural, shaped));
 	}
 
 	/** No other kingdom too near: the sites and their slopes would overlap. */
@@ -347,9 +388,9 @@ public final class Settlements {
 		Rotation rotation = rotationFor(player.getDirection());
 		Pending p = new Pending(heart, rotation, level.getServer().getTickCount());
 		PENDING.put(player.getUUID(), p);
-		sendBlueprint(player, p);
-		player.sendSystemMessage(Component.translatable("kingdomquest.found.blueprint", data.name(),
-				Component.translatable("kingdomquest.side." + GateSite.side(rotation))).withStyle(net.minecraft.ChatFormatting.GREEN));
+		sendBlueprint(player, p, data);
+		// no chat paragraph: the preview shows the camp, the land and the gate (user, 2026-12-13); one short
+		// yellow line only when something is actually wrong, the most important one
 		double easiest = Double.MAX_VALUE;
 		Rotation gentlest = rotation;
 		for (Rotation r : Rotation.values()) {
@@ -360,18 +401,17 @@ public final class Settlements {
 			}
 		}
 		double mine = GateSite.cost(level, heart, rotation);
-		if (gentlest != rotation && mine > 40 && mine > 2 * easiest) {
-			// his side is much harder than another: say which, he can place it again facing that way
-			player.sendSystemMessage(Component.translatable("kingdomquest.found.gate_hard", Component.translatable("kingdomquest.side." + GateSite.side(rotation)),
-					Component.translatable("kingdomquest.side." + GateSite.side(gentlest))).withStyle(net.minecraft.ChatFormatting.GOLD));
-		}
+		Component warning = null;
 		if (easiest > GateSite.STEEP_ALL_ROUND) {
 			// a hollow or a peak: no side gives a gentle way in (field test: a castle founded 30 blocks down a pit)
-			player.sendSystemMessage(Component.translatable("kingdomquest.found.hollow").withStyle(net.minecraft.ChatFormatting.GOLD));
+			warning = Component.translatable("kingdomquest.found.hollow");
+		} else if (gentlest != rotation && mine > 40 && mine > 2 * easiest) {
+			warning = Component.translatable("kingdomquest.found.gate_hard", Component.translatable("kingdomquest.side." + GateSite.side(gentlest)));
+		} else if (relief(level, heart) > 20) {
+			warning = Component.translatable("kingdomquest.found.steep");
 		}
-		int relief = relief(level, heart);
-		if (relief > 20) {
-			player.sendSystemMessage(Component.translatable("kingdomquest.found.steep", relief).withStyle(net.minecraft.ChatFormatting.GOLD));
+		if (warning != null) {
+			player.sendSystemMessage(warning.copy().withStyle(net.minecraft.ChatFormatting.YELLOW));
 		}
 	}
 

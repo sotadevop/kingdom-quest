@@ -21,17 +21,15 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /**
- * The charter's preview, worked out for a spot (wall line and moat edge on the real ground, gate side, region style)
- * and handed to {@link CharterHologram}, which draws the ghost of the first camp, the glowing wall line and the table
- * model of the finished castle. Two stages (user, 2026-12-13: the preview followed the crosshair and was gone when he
- * looked up at the model):
+ * The charter's preview, worked out for a spot and handed to {@link CharterHologram} (user, 2026-12-13: show the first
+ * camp as it will really stand, with the land it changes, and of the castle only the wall line and gate for its size,
+ * nothing more):
  * <ol>
- * <li>aiming a sealed charter at the ground shows where the blueprint would go, the gate toward the player;</li>
- * <li>once placed (the server says so) the blueprint stays where it is, whatever he looks at, until it is founded or
- * removed.</li>
+ * <li>aiming a sealed charter at the ground shows the camp and the wall line there, the gate toward the player;</li>
+ * <li>once placed, the server sends the land the founding will shape (it may move the camp onto its plateau); the
+ * blueprint stays there, whatever he looks at, until it is founded or removed.</li>
  * </ol>
- * The action bar sums it up: name, region style, gate side, what the ground is like and what a click does. A red ring
- * where it can't go.
+ * A red ring where it can't go.
  */
 public final class PlacementPreview {
 	private static final int RED = 0xE03C3C;
@@ -40,6 +38,8 @@ public final class PlacementPreview {
 	private static volatile BlockPos pinHeart;
 	private static volatile Rotation pinRotation = Rotation.NONE;
 	private static volatile CharterData pinData;
+	/** The land the founding shapes around the placed blueprint (null while only aiming). */
+	private static volatile io.github.sotadevop.kingdomquest.charter.CharterPinPayload pinLand;
 
 	private PlacementPreview() {
 	}
@@ -50,9 +50,14 @@ public final class PlacementPreview {
 		if (p.on()) {
 			pinData = mc.player == null ? null : held(mc);
 			pinRotation = Rotation.values()[Math.floorMod(p.rotation(), 4)];
+			pinLand = p;
+			if (pinHeart == null) {
+				ClientConfig.blueprintPlaced();
+			}
 			pinHeart = p.heart();
 		} else {
 			pinHeart = null;
+			pinLand = null;
 			CharterHologram.hide();
 		}
 	}
@@ -66,6 +71,7 @@ public final class PlacementPreview {
 	public static void forget() {
 		pinHeart = null;
 		pinData = null;
+		pinLand = null;
 		CharterHologram.hide();
 	}
 
@@ -84,7 +90,7 @@ public final class PlacementPreview {
 			// the placed blueprint: drawn wherever he looks, as long as he is in the Overworld
 			CharterData d = data != null ? data : pinData;
 			if (d != null && mc.level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
-				show(mc, pinned, pinRotation, d, data != null ? "kingdomquest.preview.placed" : null);
+				show(mc, pinned, pinRotation, d, pinLand, data != null ? "kingdomquest.preview.placed" : null);
 			}
 			return;
 		}
@@ -111,18 +117,17 @@ public final class PlacementPreview {
 			case WEST -> Rotation.COUNTERCLOCKWISE_90;
 			default -> Rotation.NONE;
 		};
-		show(mc, heart, facing, data, "kingdomquest.preview.aim");
+		show(mc, heart, facing, data, null, "kingdomquest.preview.aim");
 	}
 
 	/** Works out the view for a heart and a rotation and shows it; {@code hint} (a lang key) goes on the action bar. */
-	private static void show(Minecraft mc, BlockPos heart, Rotation rotation, CharterData data, String hint) {
+	private static void show(Minecraft mc, BlockPos heart, Rotation rotation, CharterData data,
+			io.github.sotadevop.kingdomquest.charter.CharterPinPayload land, String hint) {
 		boolean round = data.shape() == 1;
 		int color = DyeColor.byId(data.color()).getTextureDiffuseColor() & 0xFFFFFF;
 		String style = Style.forBiome(mc.level.getBiome(heart).getRegisteredName());
-		int moat = Layout.moat();
-		// the wall line and the moat's outer edge, one point per block, on the ground (base frame: x0, x1, z0, z1)
+		// the wall line, one point per block, on the ground (base frame: x0, x1, z0, z1)
 		java.util.List<double[]> ring = new java.util.ArrayList<>();
-		java.util.List<double[]> edge = new java.util.ArrayList<>();
 		int[] w = Layout.wall(round);
 		if (round) {
 			int[] e = Layout.ellipse();
@@ -130,23 +135,18 @@ public final class PlacementPreview {
 			for (int i = 0; i <= steps; i++) {
 				double a = 2 * Math.PI * i / steps;
 				ring.add(new double[] {e[0] + e[2] * Math.cos(a), e[1] + e[3] * Math.sin(a)});
-				edge.add(new double[] {e[0] + (e[2] + moat) * Math.cos(a), e[1] + (e[3] + moat) * Math.sin(a)});
 			}
 		} else {
 			int[][] corners = {{w[0], w[2]}, {w[1], w[2]}, {w[1], w[3]}, {w[0], w[3]}, {w[0], w[2]}};
-			int[][] out = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}};
 			for (int c = 0; c < 4; c++) {
 				int len = Math.max(Math.abs(corners[c + 1][0] - corners[c][0]), Math.abs(corners[c + 1][1] - corners[c][1]));
 				for (int i = 0; i < len; i++) {
 					double f = (double) i / len;
 					double bx = corners[c][0] + (corners[c + 1][0] - corners[c][0]) * f, bz = corners[c][1] + (corners[c + 1][1] - corners[c][1]) * f;
-					double ox = out[c][0] + (out[c + 1][0] - out[c][0]) * f, oz = out[c][1] + (out[c + 1][1] - out[c][1]) * f;
 					ring.add(new double[] {bx, bz});
-					edge.add(new double[] {bx + Math.signum(ox) * moat, bz + Math.signum(oz) * moat});
 				}
 			}
 			ring.add(new double[] {w[0], w[2]});
-			edge.add(new double[] {w[0] - moat, w[2] - moat});
 		}
 		int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
 		boolean wet = false;
@@ -159,10 +159,6 @@ public final class PlacementPreview {
 				wet |= g[1] == 1;
 			}
 		}
-		float[] moatEdge = new float[edge.size() * 3];
-		for (int i = 0; i < edge.size(); i++) {
-			ground(mc, heart, rotation, edge.get(i)[0], edge.get(i)[1], moatEdge, i * 3);
-		}
 		// the gate: its middle on the wall line and the way out (+z of the base frame, turned)
 		float[] gate = new float[6];
 		int[] gg = ground(mc, heart, rotation, Layout.gateX(), Layout.gateZ(round), gate, 0);
@@ -170,14 +166,18 @@ public final class PlacementPreview {
 		gate[3] = out.getX();
 		gate[4] = 0;
 		gate[5] = out.getZ();
-		CharterHologram.show(new CharterHologram.View(heart, rotation, style, round, color, true, wall, moatEdge, gg == null ? new float[0] : gate));
+		CharterHologram.show(new CharterHologram.View(heart, rotation, style, round, color, true, wall, gg == null ? new float[0] : gate, land));
 		if (hint != null && ticks % 12 == 0) {
 			Component ground = Component.translatable(wet ? "kingdomquest.preview.ground_water"
 					: hi - lo > 10 ? "kingdomquest.preview.ground_steep" : "kingdomquest.preview.ground_ok");
 			Direction dir = rotation.rotate(Direction.SOUTH);
-			mc.player.sendOverlayMessage(Component.translatable("kingdomquest.preview.info", data.name(),
-					Component.translatable("kingdomquest.style." + style), Component.translatable("kingdomquest.dir." + dir.getSerializedName()), ground)
-					.append("  ·  ").append(Component.translatable(hint)));
+			Component info = Component.translatable("kingdomquest.preview.info", data.name(),
+					Component.translatable("kingdomquest.style." + style), Component.translatable("kingdomquest.dir." + dir.getSerializedName()), ground);
+			// the controls only the first few times (user, 2026-12-13: the info stays, the rest is clutter once known)
+			if (ClientConfig.showCharterControls()) {
+				info = info.copy().append("  ·  ").append(Component.translatable(hint).withStyle(net.minecraft.ChatFormatting.GRAY));
+			}
+			mc.player.sendOverlayMessage(info);
 		}
 	}
 
