@@ -478,8 +478,8 @@ final class Pets {
 				if (st.is(it)) {
 					ItemStack one = st.split(1);
 					m.setItemSlot(EquipmentSlot.BODY, one);
-					if (!worn.isEmpty() && !player.addItem(worn)) {
-						player.drop(worn, false);
+					if (!worn.isEmpty()) {
+						giveBack(player, worn);
 					}
 					snapshot(server, s, k.type(), m, true);
 					Settlements.notice(player, Component.translatable("kingdomquest.pet.armour_title"),
@@ -490,15 +490,19 @@ final class Pets {
 		}
 		if (!worn.isEmpty()) {
 			m.setItemSlot(EquipmentSlot.BODY, ItemStack.EMPTY);
-			if (!player.addItem(worn)) {
-				player.drop(worn, false);
-			}
+			giveBack(player, worn);
 			snapshot(server, s, k.type(), m, true);
 			Settlements.notice(player, Component.translatable("kingdomquest.pet.armour_title"),
 					Component.translatable("kingdomquest.pet.armour_off", m.getCustomName()));
 		} else {
 			Settlements.notice(player, Component.translatable("kingdomquest.pet.armour_title"),
 					Component.translatable(k.type().equals("wolf") ? "kingdomquest.pet.no_wolf_armour" : "kingdomquest.pet.no_horse_armour"));
+		}
+	}
+
+	private static void giveBack(ServerPlayer player, ItemStack st) {
+		if (!player.addItem(st)) {
+			player.level().addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(player.level(), player.getX(), player.getY(), player.getZ(), st));
 		}
 	}
 
