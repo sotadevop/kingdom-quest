@@ -1060,7 +1060,7 @@ final class Grade {
 		return (h & 0xFFFF) / 32767.5 - 1;
 	}
 
-	private static int[] interpolated(ChunkGenerator gen, RandomState random, ServerLevel level, int x, int z, Map<Long, int[]> cache) {
+	static int[] interpolated(ChunkGenerator gen, RandomState random, ServerLevel level, int x, int z, Map<Long, int[]> cache) {
 		int gx = Math.floorDiv(x, 4) * 4, gz = Math.floorDiv(z, 4) * 4;
 		double fx = (x - gx) / 4.0, fz = (z - gz) / 4.0;
 		int[] a = genAt(gen, random, level, gx, gz, cache), b = genAt(gen, random, level, gx + 4, gz, cache);
