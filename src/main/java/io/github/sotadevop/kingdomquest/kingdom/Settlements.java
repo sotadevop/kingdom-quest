@@ -751,6 +751,7 @@ public final class Settlements {
 				// under a moat that got shallower the old ditch is filled with earth, not left as a hollow
 				boolean under = moat.contains(column) && old.getY() < nextLow.getOrDefault(column, Integer.MIN_VALUE);
 				BlockState surface = SiteWork.surface(level, s.heart());
+				rescue(level, s, old); // what a chest held is never lost (user, 2026-12-13)
 				level.setBlock(old, under ? SiteWork.subsoil(surface) : ground ? surface : Blocks.AIR.defaultBlockState(), NO_DROPS);
 			}
 		}
@@ -805,27 +806,75 @@ public final class Settlements {
 		}
 	}
 
-	/**
-	 * Rebuilds everything that stands, track by track, from the mod's current plans: after an update to the
-	 * buildings or the way land is shaped, an existing kingdom gets the new version. Nothing is paid again.
-	 */
+	/** "Rebuild all" from the architect's Maintenance menu (behind a confirmation). */
 	private static void startRebuild(ServerPlayer player, Settlement s) {
-		if (!s.job().isEmpty() || !s.names().getOrDefault("rebuild", "").isEmpty()) {
+		int tracks = beginRebuild(player.level().getServer(), s);
+		if (tracks < 0) {
 			player.sendOverlayMessage(Component.translatable("kingdomquest.rebuild.busy"));
 			return;
 		}
+		notice(player, Component.translatable("kingdomquest.rebuild.title"), Component.translatable("kingdomquest.rebuild.start", tracks));
+	}
+
+	/**
+	 * Rebuilds everything that stands, track by track, from the mod's current plans (user, 2026-12-13: after an update
+	 * an existing kingdom gets the new generation). First the site gets a new plan of its land ({@link Grade#replan}:
+	 * slopes, moat band, hills and plot heights by the current rules, the heart and plateau kept), then every built
+	 * track is built again at its level, nothing paid again; the land is reshaped as the builders work (the staged
+	 * shaping). What chests held is kept ({@link #rescue}). At the end the country roads and the waystations are laid
+	 * again. Returns the number of tracks queued, or -1 when the builders are busy.
+	 */
+	static int beginRebuild(MinecraftServer server, Settlement s) {
+		if (!s.job().isEmpty() || !s.names().getOrDefault("rebuild", "").isEmpty()) {
+			return -1;
+		}
+		Settlement next = s;
+		Grade.Planned plan = Grade.replan(server.overworld(), s);
+		if (plan != null && plan.heart().equals(s.heart())) {
+			for (String key : s.levels().keySet()) {
+				if (key.startsWith("lift_")) {
+					next = next.withLevel(key, 0);
+				}
+			}
+			for (Map.Entry<String, Integer> e : plan.lifts().entrySet()) {
+				if (e.getValue() != 0) {
+					next = next.withLevel("lift_" + e.getKey(), e.getValue());
+				}
+			}
+			plan.grade().adopt(server, s.id());
+			plan.grade().stage(next);
+			forgetPlans(s.id());
+		} else if (plan != null) {
+			// the heart would move: everything hangs on it, so the land keeps its old plan (only the buildings renew)
+			KingdomQuest.LOG.warn("KingdomQuest: rebuild of {} kept the old site plan (heart {} would move to {})", s.name(), s.heart(), plan.heart());
+		}
 		List<String> queue = new ArrayList<>();
 		for (String track : Progression.ORDER) {
-			if (Progression.current(s, track) != null && !track.equals(Progression.DOCK)) {
+			if (Progression.current(next, track) != null && !track.equals(Progression.DOCK)) {
 				queue.add(track);
 			}
 		}
-		putState(player.level().getServer(), s.withName("rebuild", String.join(",", queue)));
-		player.sendSystemMessage(Component.translatable("kingdomquest.rebuild.start", queue.size()));
+		queue.add(REBUILD_ROADS);
+		putState(server, next.withName("rebuild", String.join(",", queue)));
+		return queue.size() - 1;
+	}
+
+	/** The last step of a rebuild: the country roads and their waystations. */
+	private static final String REBUILD_ROADS = "@roads";
+
+	/** Forgets what was worked out from a site's old plan (placements on the land, streets, moat, claims). */
+	private static void forgetPlans(UUID id) {
+		String key = id.toString();
+		FOLLOWED.keySet().removeIf(k -> k.startsWith(key));
+		PLACEMENTS.keySet().removeIf(k -> k.contains("|" + key));
+		POSTERN_FITS.keySet().removeIf(k -> k.startsWith(key));
+		CLAIMED.removeIf(k -> k.startsWith(key));
+		MOAT.remove(id);
+		StreetPlan.forget(id);
 	}
 
 	/** The next track of a running rebuild, once the builders are free. */
-	private static void rebuildTick(MinecraftServer server, Settlement s) {
+	static void rebuildTick(MinecraftServer server, Settlement s) {
 		String queue = s.names().getOrDefault("rebuild", "");
 		if (queue.isEmpty() || !s.job().isEmpty() || !server.overworld().isLoaded(s.heart())) {
 			return;
@@ -833,6 +882,17 @@ public final class Settlements {
 		int cut = queue.indexOf(',');
 		String track = cut < 0 ? queue : queue.substring(0, cut);
 		Settlement rest = s.withName("rebuild", cut < 0 ? "" : queue.substring(cut + 1));
+		if (REBUILD_ROADS.equals(track)) {
+			put(server, rest);
+			RoadLink.upgradeAll(server, rest); // the roads to the other kingdoms and villages, by the current rules
+			Settlement now = byHeart(server, rest.heart());
+			Roadside.update(server, now == null ? rest : now);
+			ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
+			if (owner != null) {
+				notice(owner, Component.translatable("kingdomquest.rebuild.title"), Component.translatable("kingdomquest.rebuild.last"));
+			}
+			return;
+		}
 		Progression.Step step = Progression.current(rest, track);
 		if (step == null || Template.get(template(rest, step.building())) == null) {
 			put(server, rest);
@@ -840,12 +900,34 @@ public final class Settlements {
 		}
 		put(server, rest);
 		start(server, rest, track, step);
-		if (cut < 0) {
-			ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
-			if (owner != null) {
-				owner.sendSystemMessage(Component.translatable("kingdomquest.rebuild.last"));
+	}
+
+	/** Per settlement: items taken out of containers the builders replaced, not yet told. */
+	private static final Map<UUID, Integer> RESCUED = new HashMap<>();
+
+	/**
+	 * Takes what a container holds out before the builders take it down or replace it (user, 2026-12-13: "keep chest
+	 * contents"): into the storehouse's store, whatever the room, like a crate the storehouse itself takes away. The
+	 * store keeps them before the storehouse is built too; the lord is told once the job is done. Returns the items.
+	 */
+	static int rescue(ServerLevel level, Settlement s, BlockPos pos) {
+		if (!(level.getBlockEntity(pos) instanceof net.minecraft.world.Container c) || c.isEmpty()) {
+			return 0;
+		}
+		Storehouse.Stock stock = Storehouse.stock(level.getServer(), s);
+		long now = level.getGameTime();
+		int n = 0;
+		for (int i = 0; i < c.getContainerSize(); i++) {
+			net.minecraft.world.item.ItemStack st = c.getItem(i);
+			if (!st.isEmpty()) {
+				stock.force(st, st.getCount(), now);
+				n += st.getCount();
 			}
 		}
+		c.clearContent();
+		stock.save(level.getServer(), s);
+		RESCUED.merge(s.id(), n, Integer::sum);
+		return n;
 	}
 
 	/** Per job: how many of the lord's changes the new plan replaced (told when the job is done). */
@@ -2840,6 +2922,9 @@ public final class Settlements {
 					SiteWork.openSky(level, pos, allBuilt); // nothing stays over the ditch: no earth, no trees, no overhang
 				}
 				if (!level.getBlockState(pos).equals(state)) {
+					if (!level.getBlockState(pos).is(state.getBlock())) {
+						rescue(level, s, pos); // a chest the new plan replaces hands its contents to the store
+					}
 					level.setBlock(pos, state, NO_DROPS);
 					if (!state.getCollisionShape(level, pos).isEmpty()) {
 						pushOut(level, pos);
@@ -2871,6 +2956,10 @@ public final class Settlements {
 			if (gone != null && lord != null) {
 				People.say(lord, "Architect", "The new plan needed " + gone + (gone == 1 ? " spot" : " spots")
 						+ " you had changed. The rest of your changes stay as you made them.");
+			}
+			Integer kept = RESCUED.remove(s.id());
+			if (kept != null && lord != null) {
+				notice(lord, Component.translatable("kingdomquest.rescued.title"), Component.translatable("kingdomquest.rescued.text", kept));
 			}
 			if (Progression.DOCK.equals(s.jobTrack())) {
 				// the pier's posts go down to the bed, however deep the water is here

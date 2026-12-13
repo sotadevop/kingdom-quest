@@ -50,6 +50,8 @@ import java.util.UUID;
 public final class FieldTest {
 	/** The castle shape asked for per site (founding menu): 0 square, 1 round. */
 	private static final Map<String, Integer> SHAPES = new HashMap<>();
+	/** Sites that run "Rebuild all" after the last level and are checked again: "plains@rebuild". */
+	private static final Set<String> REBUILD = new HashSet<>();
 
 	private FieldTest() {
 	}
@@ -146,6 +148,9 @@ public final class FieldTest {
 			looks.put(p[0], p.length < 2 ? Grade.FLAT : p[1].startsWith("town") ? Grade.HILL_TOWN : p[1].startsWith("hill") ? Grade.HILL_CASTLE : Grade.FLAT);
 			// and the castle's shape: "plains@round", "knoll@hill_round"
 			SHAPES.put(p[0], p.length > 1 && p[1].contains("round") ? 1 : 0);
+			if (p.length > 1 && p[1].contains("rebuild")) {
+				REBUILD.add(p[0]);
+			}
 		}
 		for (Scenario sc : SCENARIOS) {
 			if (!only.isEmpty() && !looks.containsKey(sc.name())) {
@@ -348,6 +353,9 @@ public final class FieldTest {
 		problems.addAll(Storehouse.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
 		problems.addAll(Tram.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
 		signalReport(level, s, problems);
+		if (REBUILD.contains(sc.name())) {
+			s = rebuildTest(server, level, s, base, problems, dir, sc.name(), destroyedBefore);
+		}
 		StringBuilder levels = new StringBuilder();
 		for (String track : Progression.ORDER) {
 			List<Progression.Step> steps = Progression.steps(track);
@@ -370,6 +378,78 @@ public final class FieldTest {
 		}
 		SUMMARY.add("| " + sc.name() + " | " + (problems.isEmpty() ? "ok" : problems.size() + " findings") + " |");
 		return problems.isEmpty();
+	}
+
+	/**
+	 * "Rebuild all" on the finished kingdom (user, 2026-12-13): a chest gets a marked stack, the rebuild runs to its
+	 * end (new land plan, every track again, the roads), then the kingdom is checked like after any build, every
+	 * track must still be at its level, and the marked stack must still be in its chest or in the storehouse's store.
+	 */
+	private static Settlement rebuildTest(MinecraftServer server, ServerLevel level, Settlement s, Snapshot base, List<String> problems, Path dir,
+			String site, Map<String, Integer> destroyedBefore) {
+		BlockPos chest = null;
+		for (List<Long> list : s.built().values()) {
+			for (long l : list) {
+				if (level.getBlockEntity(BlockPos.of(l)) instanceof net.minecraft.world.Container) {
+					chest = BlockPos.of(l);
+					break;
+				}
+			}
+			if (chest != null) {
+				break;
+			}
+		}
+		net.minecraft.world.item.ItemStack mark = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ECHO_SHARD, 7);
+		long before = Storehouse.stock(server, s).count(mark);
+		if (chest != null && level.getBlockEntity(chest) instanceof net.minecraft.world.Container c) {
+			c.setItem(0, mark.copy());
+		} else {
+			problems.add("rebuild: no chest in the kingdom to test with");
+		}
+		Map<String, Integer> levelsBefore = new HashMap<>(s.levels());
+		long t = System.nanoTime();
+		int tracks = Settlements.beginRebuild(server, s);
+		if (tracks < 0) {
+			problems.add("rebuild: refused (builders busy)");
+			return s;
+		}
+		BlockPos heart = s.heart();
+		for (int n = 0; n < 400; n++) {
+			s = Settlements.byHeart(server, heart);
+			if (s == null || s.job().isEmpty() && s.names().getOrDefault("rebuild", "").isEmpty()) {
+				break;
+			}
+			if (s.job().isEmpty()) {
+				Settlements.rebuildTick(server, s);
+				s = Settlements.byHeart(server, heart);
+			}
+			s = finish(server, s);
+		}
+		if (s == null) {
+			problems.add("rebuild: the kingdom is gone");
+			return Settlements.byHeart(server, heart);
+		}
+		if (!s.names().getOrDefault("rebuild", "").isEmpty()) {
+			problems.add("rebuild: did not finish, left " + s.names().get("rebuild"));
+		}
+		long ms = (System.nanoTime() - t) / 1_000_000;
+		REPORT.append("Rebuild all: ").append(tracks).append(" tracks in ").append(ms).append(" ms.\n\n");
+		for (Map.Entry<String, Integer> e : levelsBefore.entrySet()) {
+			if (!e.getKey().startsWith("lift_") && s.level(e.getKey()) != e.getValue()) {
+				problems.add("rebuild: " + e.getKey() + " went from " + e.getValue() + " to " + s.level(e.getKey()));
+			}
+		}
+		if (chest != null) {
+			boolean inChest = level.getBlockEntity(chest) instanceof net.minecraft.world.Container c && c.countItem(mark.getItem()) >= 7;
+			boolean inStore = Storehouse.stock(server, s).count(mark) >= before + 7;
+			if (!inChest && !inStore) {
+				problems.add("rebuild: the marked chest's contents are lost (" + rel(s, chest) + ")");
+			} else {
+				REPORT.append("The marked chest's contents are ").append(inChest ? "still in the chest" : "in the storehouse").append(".\n\n");
+			}
+		}
+		check(level, s, base, "rebuilt", ms, problems, dir, site, destroyedBefore);
+		return s;
 	}
 
 	/** Runs the settlement's current job (and any job it starts) to the end at once. */

@@ -36,6 +36,11 @@ final class StreetPlan {
 		PLANS.clear();
 	}
 
+	/** After a new site plan: the streets are worked out again. */
+	static void forget(java.util.UUID id) {
+		PLANS.remove(id);
+	}
+
 	/** Feet height relative to the heart at a road column (world x/z), in half blocks; null if not a street. */
 	Integer halfAt(long column) {
 		return this.half.get(column);

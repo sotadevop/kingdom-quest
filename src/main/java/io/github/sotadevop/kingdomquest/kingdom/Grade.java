@@ -602,6 +602,70 @@ final class Grade {
 	 * world generator's own heights elsewhere.
 	 */
 	static Planned plan(ServerLevel level, BlockPos clicked, Rotation r, int look, boolean round) {
+		return plan(level, clicked, r, look, round, null, null, -1);
+	}
+
+	/** The natural land of a column for a new plan of a shaped site: {bed, water surface, material}, or null to read the land. */
+	interface Natural {
+		int[] at(int x, int z);
+	}
+
+	/**
+	 * A new plan for a settlement's site, for "Rebuild all" (user, 2026-12-13: an existing kingdom gets the current
+	 * generation after an update). The land the old plan shaped is planned from the natural ground the old plan
+	 * recorded (where the builders first worked a column, the ground they found; the generator's guess elsewhere),
+	 * not from the shaped land; beyond the old plan the land is read as it is. The heart and the plateau's height stay
+	 * where they are: everything built, every stored position and the lord's own plot hang on them. Slopes, moat
+	 * band, hills and plot heights follow the current rules. The staging (what is claimed) starts over and is grown
+	 * again by {@link #stage}, so nothing beyond the tier's yard is shaped before its time.
+	 */
+	static Planned replan(ServerLevel level, Settlement s) {
+		Grade old = of(level.getServer(), s);
+		if (old == null) {
+			return null;
+		}
+		ChunkGenerator gen = level.getChunkSource().getGenerator();
+		RandomState random = level.getChunkSource().randomState();
+		Map<Long, int[]> cache = new HashMap<>();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		Natural nat = (x, z) -> {
+			int c = old.index(x, z);
+			if (c < 0) {
+				return null; // beyond the old plan: the land as it is
+			}
+			// inside it, always the recorded ground: even untouched columns may carry camps and roads now
+			int[] g = interpolated(gen, random, level, x, z, cache);
+			int bed = old.orig == null ? g[0] : natOf(old, c);
+			// water stands where the generator has it over its floor (seas, rivers); the bed is the recorded one
+			int surf = g[1] > g[0] ? Math.max(bed, g[1]) : bed;
+			byte mat = 1;
+			if (level.hasChunk(x >> 4, z >> 4)) {
+				BlockState st = level.getBlockState(pos.set(x, bed, z));
+				mat = st.isAir() ? 1 : material(st);
+			}
+			return new int[] {bed, surf, mat};
+		};
+		int forced = old.plateau;
+		Planned p = plan(level, s.heart(), Rotation.values()[s.rotation()], s.level(LOOK), s.level(SHAPE) == 1, nat, forced, old.trees);
+		// the natural ground the old plan knew counts as read: the shaped land is not natural ground
+		for (int i = 0; i < p.grade().w; i++) {
+			for (int k = 0; k < p.grade().d; k++) {
+				int c = old.index(p.grade().x0 + i, p.grade().z0 + k);
+				if (c >= 0) {
+					p.grade().origReal.set(i * p.grade().d + k);
+				}
+			}
+		}
+		return p;
+	}
+
+	/** The natural ground of a column of a staged plan: the real one where it was read, else the planned guess. */
+	private static int natOf(Grade g, int c) {
+		return g.origReal.get(c) ? g.real[c] : g.orig[c];
+	}
+
+	private static Planned plan(ServerLevel level, BlockPos clicked, Rotation r, int look, boolean round, Natural natural, Integer forcedPlateau,
+			float forcedTrees) {
 		int[] ring = ringBox(clicked, r, round);
 		// the places outside the walls that are levelled with the plateau (the tournament field), as world rectangles;
 		// the plan reaches far enough around them for their slopes back to the land
@@ -632,7 +696,12 @@ final class Grade {
 		for (int i = 0; i < w; i++) {
 			for (int k = 0; k < d; k++) {
 				int x = x0 + i, z = z0 + k, c = i * d + k;
-				if (level.hasChunk(x >> 4, z >> 4)) {
+				int[] known = natural == null ? null : natural.at(x, z);
+				if (known != null) {
+					bed[c] = known[0];
+					surf[c] = known[1];
+					mat[c] = (byte) known[2];
+				} else if (level.hasChunk(x >> 4, z >> 4)) {
 					int[] l = land(level, x, z);
 					bed[c] = l[0];
 					surf[c] = l[1];
@@ -672,6 +741,9 @@ final class Grade {
 		int p = Math.max(ground - CAP, Math.min(ground + CAP, heights.get(heights.size() / 2)));
 		if (water != Integer.MIN_VALUE) {
 			p = Math.max(p, water + 1); // a castle in the water stands on an island of its own
+		}
+		if (forcedPlateau != null) {
+			p = forcedPlateau; // a new plan of a built site keeps its plateau
 		}
 		// the relief inside the walls (hill looks), relative to the plateau, and the level of every plot on it
 		Rotation back = back(r);
@@ -834,7 +906,7 @@ final class Grade {
 				}
 			}
 		}
-		float trees = dry == 0 ? 0 : Math.min(0.08f, (float) trunks / dry);
+		float trees = forcedTrees >= 0 ? forcedTrees : dry == 0 ? 0 : Math.min(0.08f, (float) trunks / dry);
 		short[] orig = new short[n];
 		for (int c = 0; c < n; c++) {
 			orig[c] = (short) bed[c];
