@@ -23,8 +23,8 @@ public final class ClientConfig {
 		String style = "modern";
 		/** Particle preview of the plot while holding a sealed charter. */
 		boolean placementPreview = true;
-		/** How many blueprints were placed: the controls are shown on screen only the first few times. */
-		int blueprintsPlaced = 0;
+		/** How many blueprints were placed: the controls are shown on screen only the first few times (renamed when they changed). */
+		int blueprintHints = 0;
 	}
 
 	private static Values values = new Values();
@@ -95,12 +95,12 @@ public final class ClientConfig {
 
 	/** The first few blueprints show the charter's controls on screen; after that, only the info. */
 	public static boolean showCharterControls() {
-		return values.blueprintsPlaced < 3;
+		return values.blueprintHints < 3;
 	}
 
 	public static void blueprintPlaced() {
-		if (values.blueprintsPlaced < 3) {
-			values.blueprintsPlaced++;
+		if (values.blueprintHints < 3) {
+			values.blueprintHints++;
 			save();
 		}
 	}

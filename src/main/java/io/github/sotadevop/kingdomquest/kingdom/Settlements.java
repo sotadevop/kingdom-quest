@@ -124,6 +124,7 @@ public final class Settlements {
 		Fealty.register();
 		Roadside.register();
 		PayloadTypeRegistry.clientboundPlay().register(NamePayload.TYPE, NamePayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(NoticePayload.TYPE, NoticePayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(RealmPayload.TYPE, RealmPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(NamePayload.TYPE, NamePayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(NamePayload.TYPE, (payload, context) -> rename(context.player(), payload));
@@ -283,6 +284,17 @@ public final class Settlements {
 			placeBlueprint(player, data, clicked);
 			return false;
 		}
+		// only the marked foundation block founds (user, 2026-12-13: a second click anywhere founded at once);
+		// another block moves the blueprint there, the air only reminds him which block it is
+		BlockPos foundation = p.heart().below();
+		if (clicked == null) {
+			player.sendOverlayMessage(Component.translatable("kingdomquest.found.click_foundation"));
+			return false;
+		}
+		if (!clicked.equals(foundation)) {
+			placeBlueprint(player, data, clicked);
+			return false;
+		}
 		if (level.getServer().getTickCount() - p.placedAt() < CONFIRM_DELAY) {
 			return false; // the same click, held down: not yet the second use
 		}
@@ -299,6 +311,13 @@ public final class Settlements {
 			return false;
 		}
 		return foundOn(player, data, p.heart(), p.rotation());
+	}
+
+	/** A short toast in the corner for the player, instead of a chat line. Nothing while the test's "max" runs. */
+	static void notice(ServerPlayer player, Component title, Component text) {
+		if (quiet == 0) {
+			ServerPlayNetworking.send(player, new NoticePayload(title, text));
+		}
 	}
 
 	/** Takes the player's blueprint away (also on the client). */
@@ -351,7 +370,7 @@ public final class Settlements {
 			KingdomQuest.LOG.warn("Charter preview: the site could not be planned at {}", p.heart(), e);
 		}
 		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new io.github.sotadevop.kingdomquest.charter.CharterPinPayload(true,
-				heart, p.rotation().ordinal(), r, natural, shaped));
+				heart, p.heart().below(), p.rotation().ordinal(), r, natural, shaped));
 	}
 
 	/** No other kingdom too near: the sites and their slopes would overlap. */
@@ -407,9 +426,8 @@ public final class Settlements {
 			warning = Component.translatable("kingdomquest.found.hollow");
 		} else if (gentlest != rotation && mine > 40 && mine > 2 * easiest) {
 			warning = Component.translatable("kingdomquest.found.gate_hard", Component.translatable("kingdomquest.side." + GateSite.side(gentlest)));
-		} else if (relief(level, heart) > 20) {
-			warning = Component.translatable("kingdomquest.found.steep");
 		}
+		// very uneven land isn't a warning any more: the white line says "Hilly: the builders level it" (user, 2026-12-13)
 		if (warning != null) {
 			player.sendSystemMessage(warning.copy().withStyle(net.minecraft.ChatFormatting.YELLOW));
 		}
@@ -432,8 +450,11 @@ public final class Settlements {
 		if (all(server).stream().filter(o -> o.owner().equals(player.getUUID())).count() <= 1) {
 			KingdomMap.give(player); // the first kingdom: the map to carry around it
 		}
-		player.sendSystemMessage(Component.translatable("kingdomquest.site.started"));
-		level.getServer().getPlayerList().broadcastSystemMessage(Component.translatable("kingdomquest.found.done", player.getDisplayName(), data.name()), false);
+		// no chat (user, 2026-12-13): one big title in the middle of the screen, one line under it
+		player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket(10, 70, 20));
+		player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(
+				Component.translatable("kingdomquest.found.title", data.name()).withStyle(net.minecraft.ChatFormatting.GOLD)));
+		player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket(Component.translatable("kingdomquest.found.subtitle")));
 		KingdomQuest.LOG.info("Settlement {} founded at {} ({})", data.name(), heart, style);
 		return true;
 	}
@@ -2970,9 +2991,6 @@ public final class Settlements {
 				}
 			}
 			ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
-			if (owner != null) {
-				tell(owner, Component.translatable("kingdomquest.build.done", s.name()));
-			}
 			Chronicle.built(server, byHeart(server, s.heart()), s.jobTrack());
 			TownSigns.built(server, byHeart(server, s.heart()), s.jobTrack());
 			roadOut(server, byHeart(server, s.heart()), s.jobTrack());

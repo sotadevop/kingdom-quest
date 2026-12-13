@@ -112,10 +112,16 @@ final class Landmarks {
 		return !taken.contains(p.asLong()) && (st.isAir() || st.canBeReplaced());
 	}
 
-	/** Three rockets in the kingdom's color over the finished building, and a chat line with where it is. */
+	/** Three rockets in the kingdom's color over the finished building, and a toast with where it is (no chat line). */
 	static void celebrate(ServerLevel level, Settlement s, String track, Component title, ServerPlayer owner) {
 		int[] b = bounds(s, track);
-		if (b == null || Settlements.quiet > 0) { // the test's "max": no hundred rockets and lines at once
+		if (Settlements.quiet > 0) { // the test's "max": no hundred rockets and toasts at once
+			return;
+		}
+		if (b == null) {
+			if (owner != null) {
+				Settlements.notice(owner, Component.translatable("kingdomquest.build.ready", title), Component.literal(s.name()));
+			}
 			return;
 		}
 		int cx = (b[0] + b[2]) / 2;
@@ -130,8 +136,7 @@ final class Landmarks {
 		}
 		if (owner != null) {
 			BlockPos at = new BlockPos(cx, y, cz);
-			owner.sendSystemMessage(Component.translatable("kingdomquest.build.where", title, at.getX(), at.getY(), at.getZ(), direction(owner, at))
-					.withStyle(ChatFormatting.GREEN));
+			Settlements.notice(owner, Component.translatable("kingdomquest.build.ready", title), Component.literal(direction(owner, at)));
 		}
 	}
 
