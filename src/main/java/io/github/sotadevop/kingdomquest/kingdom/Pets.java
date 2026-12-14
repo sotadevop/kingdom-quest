@@ -289,8 +289,37 @@ final class Pets {
 
 	// ---- bringing a pet into the world ----
 
+	/** Which castle's kennel a pet lives at: the one nearest the lord when he last sent it home (user, 2026-12-14). */
+	static final String HOME_AT = "pethome|";
+
+	/** The settlement whose kennel is the pet's home: the one it was last sent to, else where it was adopted. */
+	private static Settlement kennelOf(ServerLevel level, Settlement s, String type) {
+		String id = s.names().get(HOME_AT + type);
+		if (id != null) {
+			for (Settlement o : Settlements.all(level.getServer())) {
+				if (o.id().toString().equals(id) && o.level(Progression.KENNEL) >= 1) {
+					return o;
+				}
+			}
+		}
+		return s;
+	}
+
+	/** The kennel nearest the lord, or null when no castle of his has one. */
+	private static Settlement nearestKennel(ServerPlayer player) {
+		Settlement best = null;
+		for (Settlement o : Settlements.all(player.level().getServer())) {
+			if (o.owner().equals(player.getUUID()) && o.level(Progression.KENNEL) >= 1
+					&& (best == null || player.distanceToSqr(Vec3.atCenterOf(o.heart())) < player.distanceToSqr(Vec3.atCenterOf(best.heart())))) {
+				best = o;
+			}
+		}
+		return best;
+	}
+
 	/** The pet's place at home: inside the kennel, each kind on its own spot. */
-	static BlockPos homeSpot(ServerLevel level, Settlement s, String type) {
+	static BlockPos homeSpot(ServerLevel level, Settlement owner, String type) {
+		Settlement s = kennelOf(level, owner, type);
 		int i = Math.max(0, KINDS.indexOf(kind(type)));
 		BlockPos spot = io.github.sotadevop.kingdomquest.building.Layout.at(s.heart(), Rotation.values()[s.rotation()], Progression.KENNEL,
 				50 + i % 3 * 2, Settlements.liftAt(s, Progression.KENNEL, 50 + i % 3 * 2, 16 + i / 3 * 2), 16 + i / 3 * 2);
@@ -437,6 +466,10 @@ final class Pets {
 					return;
 				}
 				Settlement f = s.withName(MODE + type, HOME);
+				Settlement kennel = nearestKennel(player);
+				if (kennel != null) {
+					f = f.withName(HOME_AT + type, kennel.id().toString()); // home is the kennel nearest him now
+				}
 				Settlements.putState(server, f);
 				Entity e = find(server, f, type);
 				ServerLevel home = server.overworld();
