@@ -82,8 +82,8 @@ public final class Animals {
 		}
 		net.minecraft.world.level.block.state.BlockState at = level.getBlockState(feet);
 		return at.getBlock() instanceof net.minecraft.world.level.block.CropBlock || at.getBlock() instanceof net.minecraft.world.level.block.StemBlock
-				|| at.getBlock() instanceof net.minecraft.world.level.block.FarmBlock
-				|| level.getBlockState(feet.below()).getBlock() instanceof net.minecraft.world.level.block.FarmBlock;
+				|| at.is(net.minecraft.world.level.block.Blocks.FARMLAND)
+				|| level.getBlockState(feet.below()).is(net.minecraft.world.level.block.Blocks.FARMLAND);
 	}
 
 	/**

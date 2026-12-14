@@ -1356,6 +1356,27 @@ public class RealmScreen extends Screen {
 		g.disableScissor();
 	}
 
+	/**
+	 * The Buildings tab is about the castle: the land around it is greyed (user, 2026-12-14), the castle with its walls
+	 * and camps stays bright.
+	 */
+	private void dimAround(GuiGraphicsExtractor g, double[] f) {
+		if (this.data == null || !this.data.has("site")) {
+			return;
+		}
+		JsonObject b = this.data.getAsJsonObject("site");
+		int x0 = sx(f, b.get("x0").getAsInt()), y0 = sy(f, b.get("z0").getAsInt());
+		int x1 = sx(f, b.get("x1").getAsInt() + 1), y1 = sy(f, b.get("z1").getAsInt() + 1);
+		int mx0 = mapX0(), my0 = mapY0(), mx1 = mapX0() + mapW(), my1 = mapY0() + mapH();
+		int dim = 0x90303030;
+		g.enableScissor(mx0, my0, mx1, my1);
+		g.fill(mx0, my0, mx1, Math.max(my0, y0), dim);                                  // above
+		g.fill(mx0, Math.min(my1, y1), mx1, my1, dim);                                  // below
+		g.fill(mx0, Math.max(my0, y0), Math.max(mx0, x0), Math.min(my1, y1), dim);      // left
+		g.fill(Math.min(mx1, x1), Math.max(my0, y0), mx1, Math.min(my1, y1), dim);      // right
+		g.disableScissor();
+	}
+
 	/** Text on the map with a dark plate behind it, only if it lies inside the map area. */
 	private void label(GuiGraphicsExtractor g, String text, int x, int y, int color) {
 		int w = this.font.width(text);
@@ -1417,6 +1438,7 @@ public class RealmScreen extends Screen {
 			}
 			if (this.tab == 1) {
 				drawLayer(g, this.plan, this.planTex, f);
+				dimAround(g, f);
 			}
 		}
 	}

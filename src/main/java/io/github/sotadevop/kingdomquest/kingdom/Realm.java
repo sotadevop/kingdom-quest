@@ -231,6 +231,13 @@ final class Realm {
 			bx1 = Math.max(bx1, Math.max(a.getX(), c.getX()));
 			bz1 = Math.max(bz1, Math.max(a.getZ(), c.getZ()));
 		}
+		// the castle itself (walls, buildings, camps): the Buildings tab dims the land around it (user, 2026-12-14)
+		JsonObject site = new JsonObject();
+		site.addProperty("x0", bx0 - 4);
+		site.addProperty("z0", bz0 - 4);
+		site.addProperty("x1", bx1 + 4);
+		site.addProperty("z1", bz1 + 4);
+		j.add("site", site);
 		// the whole site, castle and camps, block by block, and 64 blocks around it (user, 2026-12-13: no more
 		// 200-block cut-out; 2026-12-14: sharp to 64 past the walls, the land beyond drawn smooth)
 		j.add("plan", WorldMap.plan(level, bx0 - PLAN_AROUND, bz0 - PLAN_AROUND, bx1 + PLAN_AROUND, bz1 + PLAN_AROUND, player.blockPosition()));
