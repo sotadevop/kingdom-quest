@@ -404,6 +404,13 @@ public final class FieldTest {
 		Set<Long> was = new HashSet<>();
 		s.built().values().forEach(was::addAll);
 		String id = s.id().toString();
+		Grade before0 = Grade.of(server, s);
+		Map<Long, String> kindBefore = new HashMap<>();
+		for (int i = 0; i < 2 * R + 1; i += 2) {
+			for (int k = 0; k < 2 * R + 1; k += 2) {
+				kindBefore.put(BlockPos.asLong(base.x0() + i, 0, base.z0() + k), before0 == null ? "no plan" : before0.kindName(base.x0() + i, base.z0() + k));
+			}
+		}
 		Settlement r = Settlements.beginRemoval(server, s);
 		Grade g = Grade.of(server, r);
 		if (g != null) {
@@ -432,6 +439,8 @@ public final class FieldTest {
 		}
 		int n = 2 * R + 1, cols = 0, near = 0;
 		long diff = 0;
+		Map<String, int[]> byKind = new TreeMap<>();
+		List<String> worst = new ArrayList<>();
 		for (int i = 0; i < n; i += 2) {
 			for (int k = 0; k < n; k += 2) {
 				int before = base.ground()[i * n + k];
@@ -441,6 +450,15 @@ public final class FieldTest {
 				int now = SiteWork.groundDeep(level, base.x0() + i, base.z0() + k, s.heart().getY());
 				cols++;
 				diff += Math.abs(now - before);
+				// where the differences lie: the plan's kind of land (or outside the plan), and the worst columns
+				String kind = kindBefore.getOrDefault(BlockPos.asLong(base.x0() + i, 0, base.z0() + k), "?");
+				int[] agg = byKind.computeIfAbsent(kind, x -> new int[3]);
+				agg[0]++;
+				agg[1] += Math.abs(now - before);
+				agg[2] += Math.abs(now - before) <= 2 ? 1 : 0;
+				if (Math.abs(now - before) > 4 && worst.size() < 6) {
+					worst.add((base.x0() + i) + "," + (base.z0() + k) + " " + kind + " " + before + "->" + now);
+				}
 				if (Math.abs(now - before) <= 2) {
 					near++;
 				}
@@ -450,7 +468,10 @@ public final class FieldTest {
 		REPORT.append("Removal: castle ").append(gone ? "forgotten" : "STILL LISTED").append(", ").append(left).append(" built block(s) left standing")
 				.append(sample == null ? "" : " (first: " + sample + ")").append(", ").append(people).append(" of its people or animals left, ground ")
 				.append(String.format("%.1f", mean)).append(" blocks from its old height on average, ").append(cols == 0 ? 0 : near * 100 / cols)
-				.append("% within 2 blocks.\n\n");
+				.append("% within 2 blocks.\n");
+		byKind.forEach((kind, agg) -> REPORT.append("  - ").append(kind).append(": ").append(agg[0]).append(" columns, mean ")
+				.append(String.format("%.1f", (double) agg[1] / agg[0])).append(", ").append(agg[2] * 100 / agg[0]).append("% within 2\n"));
+		REPORT.append("  worst: ").append(worst).append("\n\n");
 		if (!gone || left > 0 || people > 0 || mean > 3) {
 			problems.add("removal: forgotten " + gone + ", " + left + " built blocks left, " + people + " people/animals left, mean height off " + String.format("%.1f", mean));
 		}

@@ -1081,6 +1081,9 @@ public final class Settlements {
 				// it (a camp or a yard set lower than the land plan), it is no damage (field test 2026-12-14: ~900
 				// such blocks on every undamaged kingdom)
 				BlockPos floor = new BlockPos(x, bottom - 1, z);
+				if (level.getBlockState(floor).isAir()) {
+					continue; // deeper than any blast: the moat, a ditch or a shaft dug on purpose (field test 2026-12-14: ~300 blocks)
+				}
 				if (allBuilt.contains(floor.asLong())) {
 					continue; // a cellar, the moat or a camp's yard dug below the land plan: theirs, not a crater
 				}
