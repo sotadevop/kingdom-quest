@@ -1620,6 +1620,14 @@ final class Grade {
 					level.setBlock(pos, wet && t < water ? bedOf(stack) : fallback.get(Math.min(j, fallback.size() - 1)), SiteWork.FLAGS);
 				}
 			}
+			// its streets and the wall ring showed as bare dirt and stone lines: dry ground gets the land's own top
+			// again, but sand stays sand and a steep rock face rock
+			BlockState top = level.getBlockState(pos.set(x, t, z));
+			boolean dry = !(wet && t < water) && level.getFluidState(pos.set(x, t + 1, z)).isEmpty();
+			if (dry && !built.contains(BlockPos.asLong(x, t, z)) && top.getBlock() != fallback.get(0).getBlock() && SiteWork.terrain(top)
+					&& !top.is(BlockTags.SAND) && !(steepness(x, z) >= 2 && material(top) == 2)) {
+				level.setBlock(pos.set(x, t, z), fallback.get(0), SiteWork.FLAGS);
+			}
 		}
 		// caves and holes under made ground and the plateau are filled, so nothing caves in or opens later
 		{
