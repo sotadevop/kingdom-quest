@@ -1158,7 +1158,7 @@ public class RealmScreen extends Screen {
 			int ry = y + 2 + r * LIST_ROW;
 			if (n == null) {
 				boolean first = this.placeScroll + r == 0;
-				label(g, Component.translatable(first ? "kingdomquest.realm.castles" : "kingdomquest.realm.villages").getString(), x + 4, ry + 2, 0xFFF0C070);
+				listText(g, Component.translatable(first ? "kingdomquest.realm.castles" : "kingdomquest.realm.villages").getString(), x + 4, ry + 2, 0xFFF0C070);
 				continue;
 			}
 			boolean sel = n.key().equals(this.selA) || n.key().equals(this.selB);
@@ -1172,7 +1172,7 @@ public class RealmScreen extends Screen {
 			}
 			int c = n.color() >= 0 ? 0xFF000000 | DyeColor.byId(n.color()).getTextureDiffuseColor() : 0xFF4CAF50;
 			g.fill(x + 4, ry + 3, x + 9, ry + 8, c);
-			label(g, Text.fit(this.font, n.name(), LIST_W - 18), x + 12, ry + 2, !n.settlement() || !n.key().equals(hereId()) ? 0xFFE0E0E0 : PICKED);
+			listText(g, Text.fit(this.font, n.name(), LIST_W - 18), x + 12, ry + 2, !n.settlement() || !n.key().equals(hereId()) ? 0xFFE0E0E0 : PICKED);
 		}
 		if (tip != null) {
 			List<Component> lines = new ArrayList<>(List.of(Component.literal(tip.name())));
@@ -1232,7 +1232,7 @@ public class RealmScreen extends Screen {
 	private void drawBuildingList(GuiGraphicsExtractor g, int mouseX, int mouseY, Theme t) {
 		int x = listX(), y = mapY0();
 		g.fill(x, y, x + LIST_W, y + mapH(), 0xC0101418);
-		label(g, Component.translatable("kingdomquest.realm.buildings").getString(), x + 4, y + 3, 0xFFFFFFFF);
+		listText(g, Component.translatable("kingdomquest.realm.buildings").getString(), x + 4, y + 3, 0xFFFFFFFF);
 		List<JsonObject> list = plotBuildings();
 		this.listScroll = Math.max(0, Math.min(this.listScroll, Math.max(0, list.size() - bListRows())));
 		int over = listRowAt(mouseX, mouseY);
@@ -1246,7 +1246,7 @@ public class RealmScreen extends Screen {
 				g.fill(x + 1, ry, x + LIST_W - 1, ry + LIST_ROW, 0x40FFFFFF);
 			}
 			String name = this.font.plainSubstrByWidth(trackName(b), LIST_W - 8);
-			label(g, name, x + 4, ry + 2, picked ? 0xFFFFFFFF : 0xFFE0E0E0);
+			listText(g, name, x + 4, ry + 2, picked ? 0xFFFFFFFF : 0xFFE0E0E0);
 		}
 		if (list.size() > bListRows()) {
 			int barH = Math.max(10, (mapH() - 14) * bListRows() / list.size());
@@ -1377,6 +1377,14 @@ public class RealmScreen extends Screen {
 		g.disableScissor();
 	}
 
+	/**
+	 * Text in a list beside the map: {@link #label} only draws inside the map area, so the lists' names never showed
+	 * (user, 2026-12-14: "the text is not visible").
+	 */
+	private void listText(GuiGraphicsExtractor g, String text, int x, int y, int color) {
+		g.text(this.font, text, x, y, color, true);
+	}
+
 	/** Text on the map with a dark plate behind it, only if it lies inside the map area. */
 	private void label(GuiGraphicsExtractor g, String text, int x, int y, int color) {
 		int w = this.font.width(text);
@@ -1468,7 +1476,15 @@ public class RealmScreen extends Screen {
 			if (a == null) {
 				continue;
 			}
-			line(g, sx(f, a.x()), sy(f, a.z()), sx(f, l.get("x").getAsInt()), sy(f, l.get("z").getAsInt()), 0xFFF0C070);
+			JsonArray path = l.has("path") ? l.getAsJsonArray("path") : null;
+			if (path != null && path.size() >= 4) { // the road's own course, out of the gate and around the walls
+				for (int k = 0; k + 3 < path.size(); k += 2) {
+					line(g, sx(f, path.get(k).getAsInt()), sy(f, path.get(k + 1).getAsInt()), sx(f, path.get(k + 2).getAsInt()),
+							sy(f, path.get(k + 3).getAsInt()), 0xFFF0C070);
+				}
+			} else {
+				line(g, sx(f, a.x()), sy(f, a.z()), sx(f, l.get("x").getAsInt()), sy(f, l.get("z").getAsInt()), 0xFFF0C070);
+			}
 		}
 		Node hover = null;
 		for (Node n : this.nodes) {

@@ -373,7 +373,7 @@ public final class FieldTest {
 			problems.add("not at the last level: " + levels);
 		}
 		if (REMOVE.contains(sc.name())) {
-			removalTest(server, level, Settlements.byHeart(server, heart), base, problems);
+			removalTest(server, level, Settlements.byHeart(server, heart), base, problems, dir, sc.name());
 		}
 		REPORT.append('\n');
 		for (String p : problems) {
@@ -390,14 +390,14 @@ public final class FieldTest {
 	}
 
 	/** Sites where the finished kingdom is removed at the very end (it is gone afterwards). */
-	private static final Set<String> REMOVE = Set.of("plains", "forest", "windswept_hills");
+	private static final Set<String> REMOVE = Set.of("plains", "forest", "windswept_hills", "river_bank");
 
 	/**
 	 * "Remove castle" (user, 2026-12-14: natural land at the old heights): the whole kingdom is removed and its land
 	 * shaped back at once. Nothing it built may stand above the ground, nobody of it may be left, the castle must be
 	 * forgotten, and the ground must lie near its old heights (measured against the land before the founding).
 	 */
-	private static void removalTest(MinecraftServer server, ServerLevel level, Settlement s, Snapshot base, List<String> problems) {
+	private static void removalTest(MinecraftServer server, ServerLevel level, Settlement s, Snapshot base, List<String> problems, Path dir, String site) {
 		if (s == null) {
 			return;
 		}
@@ -406,8 +406,8 @@ public final class FieldTest {
 		String id = s.id().toString();
 		Grade before0 = Grade.of(server, s);
 		Map<Long, String> kindBefore = new HashMap<>();
-		for (int i = 0; i < 2 * R + 1; i += 2) {
-			for (int k = 0; k < 2 * R + 1; k += 2) {
+		for (int i = 0; i < 2 * R + 1; i++) {
+			for (int k = 0; k < 2 * R + 1; k++) {
 				kindBefore.put(BlockPos.asLong(base.x0() + i, 0, base.z0() + k), before0 == null ? "no plan" : before0.kindName(base.x0() + i, base.z0() + k));
 			}
 		}
@@ -441,8 +441,10 @@ public final class FieldTest {
 		long diff = 0;
 		Map<String, int[]> byKind = new TreeMap<>();
 		List<String> worst = new ArrayList<>();
-		for (int i = 0; i < n; i += 2) {
-			for (int k = 0; k < n; k += 2) {
+		int[] parityOff = new int[2];
+		int[] parityCols = new int[2];
+		for (int i = 0; i < n; i++) {
+			for (int k = 0; k < n; k++) {
 				int before = base.ground()[i * n + k];
 				if (before == Integer.MIN_VALUE) {
 					continue;
@@ -450,6 +452,9 @@ public final class FieldTest {
 				int now = SiteWork.groundDeep(level, base.x0() + i, base.z0() + k, s.heart().getY());
 				cols++;
 				diff += Math.abs(now - before);
+				int par = Math.floorMod(base.x0() + i + base.z0() + k, 2); // a checkerboard shows as one parity off (user, 2026-12-14)
+				parityCols[par]++;
+				parityOff[par] += Math.abs(now - before) > 2 ? 1 : 0;
 				// where the differences lie: the plan's kind of land (or outside the plan), and the worst columns
 				String kind = kindBefore.getOrDefault(BlockPos.asLong(base.x0() + i, 0, base.z0() + k), "?");
 				int[] agg = byKind.computeIfAbsent(kind, x -> new int[3]);
@@ -474,7 +479,37 @@ public final class FieldTest {
 				.append("% within 2 blocks.\n");
 		byKind.forEach((kind, agg) -> REPORT.append("  - ").append(kind).append(": ").append(agg[0]).append(" columns, mean ")
 				.append(String.format("%.1f", (double) agg[1] / agg[0])).append(", ").append(agg[2] * 100 / agg[0]).append("% within 2\n"));
-		REPORT.append("  worst: ").append(worst).append("\n\n");
+		REPORT.append("  worst: ").append(worst).append("\n");
+		REPORT.append("  off by more than 2: even columns ").append(parityOff[0]).append("/").append(parityCols[0]).append(", odd columns ")
+				.append(parityOff[1]).append("/").append(parityCols[1]).append("\n");
+		// what hangs in the air after the castle is gone (user, 2026-12-14: "leaves structures floating")
+		Map<String, Integer> floating = new TreeMap<>();
+		List<String> floatAt = new ArrayList<>();
+		BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
+		for (int i = 0; i < n; i++) {
+			for (int k = 0; k < n; k++) {
+				int x = base.x0() + i, z = base.z0() + k;
+				int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
+				for (int y = top; y > top - 40; y--) {
+					BlockState st = level.getBlockState(q.set(x, y, z));
+					if (st.isAir() || !st.getFluidState().isEmpty()) {
+						continue;
+					}
+					BlockState below = level.getBlockState(q.set(x, y - 1, z));
+					if (below.isAir() && !st.is(net.minecraft.tags.BlockTags.LEAVES) && !st.is(net.minecraft.tags.BlockTags.LOGS)
+							&& !(st.getBlock() instanceof net.minecraft.world.level.block.VineBlock)) {
+						String name = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath();
+						floating.merge(name, 1, Integer::sum);
+						if (floatAt.size() < 6) {
+							floatAt.add(name + " at " + x + "," + y + "," + z);
+						}
+					}
+				}
+			}
+		}
+		REPORT.append("  floating after removal: ").append(floating).append(" ").append(floatAt).append("\n\n");
+		image(level, s, base, List.of(), dir.resolve(site + "_removed.png"));
+		REPORT.append("![").append(site).append(" removed](").append(site).append("_removed.png)\n\n");
 		if (!gone || left > 0 || people > 0 || mean > 3) {
 			problems.add("removal: forgotten " + gone + ", " + left + " built blocks left, " + people + " people/animals left, mean height off " + String.format("%.1f", mean));
 		}

@@ -110,6 +110,13 @@ final class Realm {
 					String[] p = n.getValue().split(",");
 					l.addProperty("x", Integer.parseInt(p[0]));
 					l.addProperty("z", Integer.parseInt(p[2]));
+					JsonArray path = new JsonArray();
+					for (int[] q : RoadLink.course(o, n.getKey().substring(RoadLink.PREFIX.length()),
+							new BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])))) {
+						path.add(q[0]);
+						path.add(q[1]);
+					}
+					l.add("path", path);
 					links.add(l);
 				}
 			}
