@@ -1373,6 +1373,8 @@ final class Grade {
 		int changed = 0;
 		boolean plot = s.level(LordPlot.TRACK) > 0;
 		boolean touchesPlot = false;
+		boolean leaving = s.names().containsKey(Settlements.REMOVING);
+		int sea = level.getSeaLevel();
 		for (int i = si * SECTION; i < Math.min(this.w, (si + 1) * SECTION); i++) {
 			for (int k = sk * SECTION; k < Math.min(this.d, (sk + 1) * SECTION); k++) {
 				int c = i * this.d + k;
@@ -1395,6 +1397,17 @@ final class Grade {
 					if (column(level, this.x0 + i, this.z0 + k, t, kd, edge, outside, built, fallback, nearby)) {
 						this.fresh.set(c);
 						changed++;
+					}
+					if (leaving && t < sea - 1) {
+						// the land given back below the sea's level was a lake, a river or the sea: its water comes
+						// back too (field test 2026-12-14: an island castle left a dry pit 12 deep)
+						BlockPos.MutableBlockPos wp = new BlockPos.MutableBlockPos();
+						for (int y = t + 1; y <= sea - 1; y++) {
+							if (level.getBlockState(wp.set(this.x0 + i, y, this.z0 + k)).isAir()) {
+								level.setBlock(wp, Blocks.WATER.defaultBlockState(), SiteWork.FLAGS);
+								changed++;
+							}
+						}
 					}
 				}
 			}
