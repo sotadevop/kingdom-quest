@@ -43,7 +43,7 @@ import net.minecraft.world.phys.Vec3;
  * Animals are tagged with their settlement (role "animal|id|kind", knights "knight|id"), so they show in the realm
  * register and can be counted.
  */
-final class Animals {
+public final class Animals {
 	private static final Map<UUID, Long> CARAVAN = new HashMap<>();
 
 	private Animals() {
@@ -64,15 +64,56 @@ final class Animals {
 				dogs(level, s, owner);
 				cats(level, s, owner);
 				knights(level, s);
-				if (t % 6000 == 91) {
-					templates(level, s);
-				}
+				templates(level, s, t % 6000 == 91);
 				caravan(level, s);
 			}
 		});
 	}
 
 	// ---- helpers ----
+
+	/**
+	 * Whether a spot lies in a field: crops at the feet or farmland under them (user, 2026-12-14: animals and a soldier
+	 * walked over the wheat).
+	 */
+	public static boolean inField(net.minecraft.world.level.Level level, BlockPos feet) {
+		if (!level.isLoaded(feet)) {
+			return false;
+		}
+		net.minecraft.world.level.block.state.BlockState at = level.getBlockState(feet);
+		return at.getBlock() instanceof net.minecraft.world.level.block.CropBlock || at.getBlock() instanceof net.minecraft.world.level.block.StemBlock
+				|| at.getBlock() instanceof net.minecraft.world.level.block.FarmBlock
+				|| level.getBlockState(feet.below()).getBlock() instanceof net.minecraft.world.level.block.FarmBlock;
+	}
+
+	/**
+	 * The buildings' animals stay with their building: one standing in a field, or more than 24 blocks from every spot
+	 * its kind was given, is put back at one of those spots (every 10 seconds while the lord is near).
+	 */
+	private static void herd(ServerLevel level, Settlement s, Map<Identifier, List<BlockPos>> spots) {
+		for (Map.Entry<Identifier, List<BlockPos>> e : spots.entrySet()) {
+			if (e.getValue().isEmpty()) {
+				continue;
+			}
+			for (Entity a : tagged(level, s, "animal|" + s.id() + "|" + e.getKey().getPath())) {
+				if (!(a instanceof Mob m) || m.isLeashed() || m.isVehicle() || m.isPassenger()) {
+					continue; // one the lord leads or rides is his business
+				}
+				double near = Double.MAX_VALUE;
+				for (BlockPos p : e.getValue()) {
+					near = Math.min(near, a.distanceToSqr(Vec3.atBottomCenterOf(p)));
+				}
+				if (near > 24 * 24 || inField(level, a.blockPosition())) {
+					BlockPos home = e.getValue().get(level.getRandom().nextInt(e.getValue().size()));
+					BlockPos p = floor(level, home, home.getY());
+					if (p != null && !inField(level, p)) {
+						m.getNavigation().stop();
+						m.snapTo(Vec3.atBottomCenterOf(p), m.getYRot(), 0);
+					}
+				}
+			}
+		}
+	}
 
 	private static BlockPos at(Settlement s, int bx, int bz) {
 		return s.heart().offset(Layout.rel(Rotation.values()[s.rotation()], bx, 0, bz));
@@ -253,7 +294,8 @@ final class Animals {
 	 * upgrade that repeats an animal doesn't double it. They come back at the spots the current building gives that
 	 * kind, else at the spots of the level that brought it.
 	 */
-	private static void templates(ServerLevel level, Settlement s) {
+	private static void templates(ServerLevel level, Settlement s, boolean respawn) {
+		Map<Identifier, List<BlockPos>> all = new HashMap<>();
 		Rotation rot = Rotation.values()[s.rotation()];
 		for (String track : Progression.ORDER) {
 			List<Progression.Step> steps = Progression.steps(track);
@@ -286,7 +328,8 @@ final class Animals {
 					}
 				}
 			}
-			for (Map.Entry<Identifier, Integer> w : want.entrySet()) {
+			spots.forEach((k, v) -> all.computeIfAbsent(k, x -> new ArrayList<>()).addAll(v));
+			for (Map.Entry<Identifier, Integer> w : respawn ? want.entrySet() : java.util.Set.<Map.Entry<Identifier, Integer>>of()) {
 				String role = "animal|" + s.id() + "|" + w.getKey().getPath();
 				int have = tagged(level, s, role).size();
 				List<BlockPos> at = spots.getOrDefault(w.getKey(), List.of());
@@ -299,6 +342,7 @@ final class Animals {
 				}
 			}
 		}
+		herd(level, s, all);
 	}
 
 	/** Now and then a pack donkey and a llama bring goods in from the gate to the storehouse, then go back out. */

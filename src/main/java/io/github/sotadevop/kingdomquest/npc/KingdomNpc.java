@@ -55,6 +55,8 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 	public static final EntityDataAccessor<String> ROLE = SynchedEntityData.defineId(KingdomNpc.class, EntityDataSerializers.STRING);
 
 	private UUID lord;
+	/** Seconds spent standing in a field (see tick). */
+	private int fieldTime;
 	/** Guards patrol around this point; 0 = none. */
 	private long home;
 	/** A guard's fixed post (gate, tower, keep door); 0 = none, he patrols. */
@@ -355,6 +357,24 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 				this.snapTo(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, this.getYRot(), 0);
 			}
 		}
+		if (!this.level().isClientSide() && this.tickCount % 20 == 7 && role().equals("guard") && this.getTarget() == null && !this.rallied && !this.followsLord()
+				&& io.github.sotadevop.kingdomquest.kingdom.Animals.inField(this.level(), this.blockPosition())) {
+			// nobody walks through the crops (user, 2026-12-14: a soldier stood in the wheat): back to his post or
+			// the middle of his district, a step at a time
+			this.fieldTime++;
+			long back = this.post != 0 ? this.post : this.home;
+			if (back != 0 && this.fieldTime >= 3) {
+				this.fieldTime = 0;
+				net.minecraft.core.BlockPos b = net.minecraft.core.BlockPos.of(back);
+				this.getNavigation().stop();
+				this.snapTo(b.getX() + 0.5, b.getY(), b.getZ() + 0.5, this.getYRot(), 0);
+			} else if (back != 0) {
+				net.minecraft.core.BlockPos b = net.minecraft.core.BlockPos.of(back);
+				this.getNavigation().moveTo(b.getX() + 0.5, b.getY(), b.getZ() + 0.5, 0.8);
+			}
+		} else if (this.tickCount % 20 == 7) {
+			this.fieldTime = 0;
+		}
 		if (!this.level().isClientSide() && this.rallied && this.tickCount % 20 == 0) {
 			// a called guard runs to his lord; one who can't get there (a tower top) is put beside him after ten
 			// seconds. When the lord leaves the kingdom, his guards go back.
@@ -559,6 +579,11 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 			if (this.npc.level() instanceof net.minecraft.server.level.ServerLevel sl
 					&& io.github.sotadevop.kingdomquest.kingdom.LordPlot.inAnyPlot(sl, to)) {
 				return; // a patrol never goes through the lord's own plot
+			}
+			for (int dy = -3; dy <= 3; dy++) {
+				if (io.github.sotadevop.kingdomquest.kingdom.Animals.inField(this.npc.level(), to.above(dy))) {
+					return; // nor into the fields
+				}
 			}
 			this.npc.getNavigation().moveTo(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 0.7);
 		}
