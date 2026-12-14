@@ -581,7 +581,8 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 			Player p = lord();
 			// guards only when the horn called them; the guild's fighters unless they are home at their hall training
 			boolean called = this.npc.role().equals("guard") ? this.npc.rallied : this.npc.post == 0;
-			return called && p != null && this.npc.getTarget() == null && p.distanceToSqr(this.npc) > 6 * 6;
+			// one on horseback is taken along by his horse (Guild steers it)
+			return called && !this.npc.isPassenger() && p != null && this.npc.getTarget() == null && p.distanceToSqr(this.npc) > 6 * 6;
 		}
 
 		@Override

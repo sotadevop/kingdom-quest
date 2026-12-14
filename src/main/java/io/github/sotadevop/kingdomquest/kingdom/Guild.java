@@ -40,6 +40,143 @@ final class Guild {
 			return InteractionResult.PASS; // the horn still sounds
 		});
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(Guild::train);
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(Guild::ride);
+	}
+
+	// ---- on horseback outside the kingdoms (user, 2026-12-14) ----
+
+	/** Role tag of a guild horse: the ally who rides it after the "-" (no settlement: never taken for an orphan). */
+	private static final String HORSE = "guildhorse|-|";
+	/** Checks (half a second each) an ally has had nothing to fight; he mounts again after a short calm. */
+	private static final java.util.Map<java.util.UUID, Integer> CALM = new java.util.HashMap<>();
+	private static final int CALM_TO_MOUNT = 6;
+
+	/** The lord's kingdom he stands in (the same box the war horn uses), or null outside them all. */
+	static Settlement kingdomAt(ServerPlayer player) {
+		if (player.level() != player.level().getServer().overworld()) {
+			return null;
+		}
+		Settlement here = null;
+		for (Settlement s : Settlements.all(player.level().getServer())) {
+			if (s.owner().equals(player.getUUID()) && Math.abs(player.getX() - s.heart().getX()) <= 200 && Math.abs(player.getZ() - s.heart().getZ()) <= 170
+					&& (here == null || player.distanceToSqr(Vec3.atCenterOf(s.heart())) < player.distanceToSqr(Vec3.atCenterOf(here.heart())))) {
+				here = s;
+			}
+		}
+		return here;
+	}
+
+	private static net.minecraft.world.entity.Mob newHorse(ServerLevel level, KingdomNpc ally, ServerPlayer lord) {
+		net.minecraft.world.entity.Entity e = net.minecraft.world.entity.EntityType.HORSE.create(level, EntitySpawnReason.MOB_SUMMONED);
+		if (!(e instanceof net.minecraft.world.entity.Mob m)) {
+			return null;
+		}
+		m.snapTo(ally.getX(), ally.getY(), ally.getZ(), ally.getYRot(), 0);
+		m.setPersistenceRequired();
+		m.setAttached(People.ROLE, HORSE + ally.getUUID());
+		if (m instanceof net.minecraft.world.entity.animal.equine.AbstractHorse h) {
+			h.tameWithName(lord);
+		}
+		m.setItemSlot(net.minecraft.world.entity.EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+		m.setItemSlot(net.minecraft.world.entity.EquipmentSlot.BODY, new ItemStack(ally.tier() >= 1 ? Items.DIAMOND_HORSE_ARMOR : Items.IRON_HORSE_ARMOR));
+		level.addFreshEntity(m);
+		level.sendParticles(ParticleTypes.CLOUD, ally.getX(), ally.getY() + 1, ally.getZ(), 8, 0.4, 0.4, 0.4, 0.02);
+		return m;
+	}
+
+	/** The ally's own horse close by and free, or null. */
+	private static net.minecraft.world.entity.Mob ownHorse(ServerLevel level, KingdomNpc ally) {
+		String tag = HORSE + ally.getUUID();
+		for (net.minecraft.world.entity.Mob m : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, ally.getBoundingBox().inflate(16),
+				m -> m.isAlive() && tag.equals(m.getAttached(People.ROLE)) && m.getPassengers().isEmpty())) {
+			return m;
+		}
+		return null;
+	}
+
+	/** Off the horse, and the horse goes (back in a kingdom, or home to the hall). */
+	private static void unhorse(ServerLevel level, KingdomNpc ally) {
+		net.minecraft.world.entity.Mob h = ally.getVehicle() instanceof net.minecraft.world.entity.Mob m ? m : ownHorse(level, ally);
+		ally.stopRiding();
+		if (h != null) {
+			level.sendParticles(ParticleTypes.POOF, h.getX(), h.getY() + 1, h.getZ(), 8, 0.4, 0.5, 0.4, 0.02);
+			h.discard();
+		}
+	}
+
+	/**
+	 * Twice a second: outside his kingdoms the lord's guard rides; in a fight they jump off and fight on foot, and
+	 * after a short calm they mount again. Back in a kingdom the horses go.
+	 */
+	private static void ride(net.minecraft.server.MinecraftServer server) {
+		if (server.getTickCount() % 10 != 3) {
+			return;
+		}
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+			ServerLevel level = (ServerLevel) p.level();
+			boolean outside = kingdomAt(p) == null;
+			for (KingdomNpc ally : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && isAlly(e) && p.getUUID().equals(e.lord()) && e.post() == 0)) {
+				net.minecraft.world.entity.Mob horse = ally.getVehicle() instanceof net.minecraft.world.entity.Mob m ? m : null;
+				if (!outside) {
+					if (horse != null || ownHorse(level, ally) != null) {
+						unhorse(level, ally);
+					}
+					continue;
+				}
+				if (ally.getTarget() != null && ally.getTarget().isAlive()) {
+					CALM.put(ally.getUUID(), 0);
+					if (horse != null) {
+						ally.stopRiding(); // off the horse to fight
+						horse.getNavigation().stop();
+					}
+					continue;
+				}
+				int calm = CALM.merge(ally.getUUID(), 1, Integer::sum);
+				if (horse == null) {
+					if (calm >= CALM_TO_MOUNT) {
+						net.minecraft.world.entity.Mob h = ownHorse(level, ally);
+						if (h == null) {
+							h = newHorse(level, ally, p);
+						} else {
+							h.snapTo(ally.getX(), ally.getY(), ally.getZ(), h.getYRot(), 0);
+						}
+						if (h != null) {
+							ally.getNavigation().stop();
+							ally.startRiding(h);
+						}
+					}
+					continue;
+				}
+				double d = horse.distanceToSqr(p);
+				if (d > 32 * 32) {
+					// left far behind: horse and rider come up beside him
+					int i = List.of(ROLES).indexOf(ally.role());
+					double ox = p.getX() + (i - 1) * 2.5, oz = p.getZ() - 2.5;
+					ally.stopRiding();
+					horse.teleportTo(ox, p.getY(), oz);
+					ally.teleportTo(ox, p.getY(), oz);
+					ally.startRiding(horse);
+				} else if (d > 6 * 6) {
+					horse.getNavigation().moveTo(p, 1.8);
+				} else {
+					horse.getNavigation().stop();
+				}
+			}
+		}
+		if (server.getTickCount() % 100 == 3) {
+			// horses whose rider went home, fell or left this world go too
+			for (ServerLevel level : server.getAllLevels()) {
+				for (net.minecraft.world.entity.Mob m : level.getEntities(net.minecraft.world.entity.EntityType.HORSE,
+						h -> h.isAlive() && h.getPassengers().isEmpty() && h.getAttached(People.ROLE) != null && h.getAttached(People.ROLE).startsWith(HORSE))) {
+					String rider = m.getAttached(People.ROLE).substring(HORSE.length());
+					boolean near = !level.getEntities(KingdomNpc.TYPE, m.getBoundingBox().inflate(24),
+							e -> e.isAlive() && e.getUUID().toString().equals(rider) && e.post() == 0).isEmpty();
+					if (!near) {
+						m.discard();
+					}
+				}
+			}
+		}
 	}
 
 	// ---- the guild hall: where the fighters live and train (user, 2026-12-14) ----
@@ -114,6 +251,7 @@ final class Guild {
 	private static void sendHome(ServerPlayer player, KingdomNpc npc) {
 		ServerLevel from = (ServerLevel) npc.level();
 		from.sendParticles(ParticleTypes.POOF, npc.getX(), npc.getY() + 1, npc.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
+		unhorse(from, npc);
 		Settlement hall = nearestHall(player);
 		int role = List.of(ROLES).indexOf(npc.role());
 		ServerLevel home = player.level().getServer().overworld();
@@ -199,13 +337,7 @@ final class Guild {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) player.level();
-		Settlement here = null;
-		for (Settlement s : Settlements.all(level.getServer())) {
-			if (s.owner().equals(player.getUUID()) && Math.abs(player.getX() - s.heart().getX()) <= 200 && Math.abs(player.getZ() - s.heart().getZ()) <= 170
-					&& (here == null || player.distanceToSqr(Vec3.atCenterOf(s.heart())) < player.distanceToSqr(Vec3.atCenterOf(here.heart())))) {
-				here = s;
-			}
-		}
+		Settlement here = kingdomAt(player);
 		if (here == null) {
 			return false;
 		}
@@ -288,6 +420,7 @@ final class Guild {
 				ally.setTier(unlocked(player) >= 4 + i ? 1 : 0);
 			}
 			here.sendParticles(ParticleTypes.CLOUD, ox, player.getY() + 1, oz, 12, 0.3, 0.6, 0.3, 0.02);
+			CALM.put(ally.getUUID(), CALM_TO_MOUNT); // outside the kingdoms they come riding (see ride)
 		}
 		for (KingdomNpc extra : mine) {
 			if (List.of(ROLES).indexOf(extra.role()) >= n) {
