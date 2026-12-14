@@ -45,6 +45,8 @@ final class Realm {
 
 	/** Land shown around each place on the realm map, and the largest piece one layer covers at full detail. */
 	private static final int LAND_AROUND = 384;
+	/** Blocks of land drawn one by one around the castle's walls and buildings. */
+	private static final int PLAN_AROUND = 64;
 	private static final int LAND_MAX = 1280;
 
 	/** Who shows the realm, and so which parts of it (user, 2026-12-13): see RealmScreen. */
@@ -218,8 +220,20 @@ final class Realm {
 			bx1 = Math.max(bx1, b.get("x1").getAsInt());
 			bz1 = Math.max(bz1, b.get("z1").getAsInt());
 		}
-		// the whole site, castle and camps, block by block (user, 2026-12-13: no more 200-block cut-out)
-		j.add("plan", WorldMap.plan(level, bx0 - 12, bz0 - 12, bx1 + 12, bz1 + 12, player.blockPosition()));
+		// the wall ring, even before it is built: the land up to 64 blocks past it is part of the castle's picture
+		{
+			int[] w = io.github.sotadevop.kingdomquest.building.Layout.wall(Settlements.round(here)); // x0, x1, z0, z1
+			net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[here.rotation()];
+			BlockPos a = here.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, w[0], 0, w[2]));
+			BlockPos c = here.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, w[1], 0, w[3]));
+			bx0 = Math.min(bx0, Math.min(a.getX(), c.getX()));
+			bz0 = Math.min(bz0, Math.min(a.getZ(), c.getZ()));
+			bx1 = Math.max(bx1, Math.max(a.getX(), c.getX()));
+			bz1 = Math.max(bz1, Math.max(a.getZ(), c.getZ()));
+		}
+		// the whole site, castle and camps, block by block, and 64 blocks around it (user, 2026-12-13: no more
+		// 200-block cut-out; 2026-12-14: sharp to 64 past the walls, the land beyond drawn smooth)
+		j.add("plan", WorldMap.plan(level, bx0 - PLAN_AROUND, bz0 - PLAN_AROUND, bx1 + PLAN_AROUND, bz1 + PLAN_AROUND, player.blockPosition()));
 		// people and animals around it
 		JsonArray people = new JsonArray();
 		JsonArray animals = new JsonArray();

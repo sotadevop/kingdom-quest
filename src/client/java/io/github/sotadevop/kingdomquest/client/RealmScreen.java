@@ -273,15 +273,51 @@ public class RealmScreen extends Screen {
 	}
 
 	/** Paints a layer into a texture once: a pixel per cell, unknown land transparent. */
+	private static int colourAt(Layer l, int i, int j) {
+		int c = l.px()[Math.clamp(j, 0, l.h() - 1) * l.w() + Math.clamp(i, 0, l.w() - 1)] & 0xFFFF;
+		return c == 0 ? 0 : argb(c);
+	}
+
+	/** The colour between four known pixels, weighted by nearness; unknown (dark) ones don't count. */
+	private static int smooth(Layer l, double x, double y) {
+		int i0 = (int) Math.floor(x), j0 = (int) Math.floor(y);
+		double fx = x - i0, fy = y - j0;
+		double a = 0, r = 0, g = 0, b = 0, wsum = 0;
+		for (int dj = 0; dj <= 1; dj++) {
+			for (int di = 0; di <= 1; di++) {
+				int c = colourAt(l, i0 + di, j0 + dj);
+				if (c == 0) {
+					continue;
+				}
+				double wt = (di == 0 ? 1 - fx : fx) * (dj == 0 ? 1 - fy : fy);
+				a += wt * (c >>> 24);
+				r += wt * (c >> 16 & 0xFF);
+				g += wt * (c >> 8 & 0xFF);
+				b += wt * (c & 0xFF);
+				wsum += wt;
+			}
+		}
+		if (wsum < 1e-6) {
+			return 0;
+		}
+		return (int) Math.round(a / wsum) << 24 | (int) Math.round(r / wsum) << 16 | (int) Math.round(g / wsum) << 8 | (int) Math.round(b / wsum);
+	}
+
 	private static Identifier paint(Layer l, String path) {
 		if (l == null || l.w() <= 0 || l.h() <= 0) {
 			return null;
 		}
-		NativeImage img = new NativeImage(l.w(), l.h(), true);
-		for (int j = 0; j < l.h(); j++) {
-			for (int i = 0; i < l.w(); i++) {
-				int c = l.px()[j * l.w() + i] & 0xFFFF;
-				img.setPixel(i, j, c == 0 ? 0 : argb(c));
+		// the land far from the castle is known only every 4 blocks: drawn smooth, like a painted map, instead of in
+		// big squares (user, 2026-12-14); the castle's own plan (one pixel per block) stays sharp
+		int up = l.step() >= 4 ? 4 : 1;
+		while (up > 1 && Math.max(l.w(), l.h()) * up > 1024) {
+			up /= 2;
+		}
+		int w = l.w() * up, h = l.h() * up;
+		NativeImage img = new NativeImage(w, h, true);
+		for (int j = 0; j < h; j++) {
+			for (int i = 0; i < w; i++) {
+				img.setPixel(i, j, up == 1 ? colourAt(l, i, j) : smooth(l, (i + 0.5) / up - 0.5, (j + 0.5) / up - 0.5));
 			}
 		}
 		Identifier id = Identifier.fromNamespaceAndPath("kingdomquest", path);
