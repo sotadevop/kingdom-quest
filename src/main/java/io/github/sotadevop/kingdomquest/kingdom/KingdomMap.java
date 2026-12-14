@@ -104,6 +104,14 @@ public final class KingdomMap {
 			spot[0] = stand(level, out);
 			spot[1] = centre;
 		}
+		Progression.Step step = Progression.current(s, track);
+		int[] door = step == null ? null : io.github.sotadevop.kingdomquest.building.Layout.front(s.style(), step.building());
+		if (spot[0] == null && door != null) {
+			recordedDoor(level, s, track, built, door, spot);
+		}
+		if (spot[0] == null && Settlement.MAIN.equals(track) && step != null) {
+			keepFront(level, s, step, spot);
+		}
 		if (spot[0] == null) {
 			streetDoor(level, built, roads, s.heart(), spot);
 		}
@@ -120,6 +128,61 @@ public final class KingdomMap {
 			spot[1] = centre;
 		}
 		return spot;
+	}
+
+	/**
+	 * Two blocks out from the door the building plan names as its front (user, 2026-12-14: the tavern sent him to its
+	 * back door, the citadel to a house beside it), facing the door. The door's height is taken from what was built.
+	 */
+	private static void recordedDoor(ServerLevel level, Settlement s, String track, List<Long> built, int[] door, BlockPos[] spot) {
+		net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[s.rotation()];
+		BlockPos shift = Settlements.outpostShift(s, track);
+		BlockPos col = s.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, door[0], 0, door[1])).offset(shift.getX(), 0, shift.getZ());
+		BlockPos o = io.github.sotadevop.kingdomquest.building.Layout.rel(r, io.github.sotadevop.kingdomquest.building.Layout.HX + door[2], 0,
+				io.github.sotadevop.kingdomquest.building.Layout.HZ + door[3]);
+		Direction out = o.getX() > 0 ? Direction.EAST : o.getX() < 0 ? Direction.WEST : o.getZ() > 0 ? Direction.SOUTH : Direction.NORTH;
+		BlockPos found = null;
+		for (long l : built) {
+			BlockPos p = BlockPos.of(l);
+			if (Math.abs(p.getX() - col.getX()) > 1 || Math.abs(p.getZ() - col.getZ()) > 1) {
+				continue;
+			}
+			BlockState st = level.getBlockState(p);
+			if (st.getBlock() instanceof DoorBlock && st.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER
+					&& (found == null || p.distManhattan(col.atY(p.getY())) < found.distManhattan(col.atY(found.getY())))) {
+				found = p;
+			}
+		}
+		if (found == null) {
+			return; // not built as planned (an old kingdom): the other ways find it
+		}
+		for (int d : new int[] {2, 3, 1}) {
+			BlockPos at = stand(level, found.relative(out, d));
+			if (at != null) {
+				spot[0] = at;
+				spot[1] = found;
+				return;
+			}
+		}
+	}
+
+	/** The keep has no door to the sky: before the middle of its side facing the square, looking at it. */
+	private static void keepFront(ServerLevel level, Settlement s, Progression.Step step, BlockPos[] spot) {
+		int[] o = io.github.sotadevop.kingdomquest.building.Layout.outline(s.style(), step.building());
+		if (o == null) {
+			o = io.github.sotadevop.kingdomquest.building.Layout.keep();
+		}
+		net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[s.rotation()];
+		int cx = (o[0] + o[2]) / 2;
+		BlockPos face = s.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, cx, 0, o[3]));
+		for (int d : new int[] {3, 4, 2, 5}) {
+			BlockPos at = stand(level, s.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, cx, 0, o[3] + d)));
+			if (at != null) {
+				spot[0] = at;
+				spot[1] = face.atY(at.getY() + 1);
+				return;
+			}
+		}
 	}
 
 	/** Per road column (x, z packed with y 0), the top of the road there. */

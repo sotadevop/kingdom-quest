@@ -175,8 +175,13 @@ final class Realm {
 			}
 			// the building's own plot, not the box around everything its templates touch (user, 2026-11-25: the side gates'
 			// and the citadel's areas covered half the town)
-			int[] plot = Settlement.MAIN.equals(track) ? io.github.sotadevop.kingdomquest.building.Layout.keep()
-					: io.github.sotadevop.kingdomquest.building.Layout.plot(track);
+			// the walls and roof the building plan records (user, 2026-12-14: the brewery's and the jail's borders stood a
+			// block out, around their steps and yards); the plot for yards and fields
+			int[] plot = io.github.sotadevop.kingdomquest.building.Layout.outline(here.style(), step.building());
+			if (plot == null) {
+				plot = Settlement.MAIN.equals(track) ? io.github.sotadevop.kingdomquest.building.Layout.keep()
+						: io.github.sotadevop.kingdomquest.building.Layout.plot(track);
+			}
 			if (plot != null && !Progression.DOCK.equals(track)) {
 				net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[here.rotation()];
 				BlockPos a = here.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, plot[0], 0, plot[1]));
