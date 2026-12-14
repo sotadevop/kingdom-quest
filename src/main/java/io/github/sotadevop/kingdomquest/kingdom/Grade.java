@@ -1374,6 +1374,7 @@ final class Grade {
 		boolean plot = s.level(LordPlot.TRACK) > 0;
 		boolean touchesPlot = false;
 		boolean leaving = s.names().containsKey(Settlements.REMOVING);
+		this.leaving = leaving;
 		int sea = level.getSeaLevel();
 		for (int i = si * SECTION; i < Math.min(this.w, (si + 1) * SECTION); i++) {
 			for (int k = sk * SECTION; k < Math.min(this.d, (sk + 1) * SECTION); k++) {
@@ -1510,7 +1511,11 @@ final class Grade {
 					}
 				}
 			}
-			sealWater(level, x, z, t, g, stack, built);
+			if (!(this.leaving && t < level.getSeaLevel() - 1)) {
+				// not on a castle going back to nature under the sea's level: its water comes back, and sealing the
+				// cut against the neighbour's water left every other column dirt (user, 2026-12-14: a checkerboard)
+				sealWater(level, x, z, t, g, stack, built);
+			}
 		} else if (t > g) {
 			// fill: the land's own layers, under water only its bed
 			boolean underWater = t < water;
@@ -1597,6 +1602,25 @@ final class Grade {
 				level.setBlock(pos, Blocks.SNOW.defaultBlockState(), SiteWork.FLAGS);
 			}
 		}
+		if (this.leaving) {
+			// a castle going back to nature: what is left of it goes too, the foundations of its roads and walls in the
+			// top of the ground and the posts, fences and signs standing on it (user, 2026-12-14: "leaves structures
+			// floating"; the streets and the wall ring still showed in the land)
+			for (int y = t + 1; y <= t + 16; y++) {
+				BlockState st = level.getBlockState(pos.set(x, y, z));
+				if (!st.isAir() && st.getFluidState().isEmpty() && !built.contains(pos.asLong())
+						&& (!SiteWork.natural(st) || SiteWork.earthwork(st)) && !st.is(BlockTags.LOGS) && !st.is(BlockTags.LEAVES)) {
+					level.setBlock(pos, Blocks.AIR.defaultBlockState(), SiteWork.FLAGS);
+				}
+			}
+			for (int j = 0; j < 4; j++) {
+				BlockState st = level.getBlockState(pos.set(x, t - j, z));
+				if (!built.contains(pos.asLong()) && st.getFluidState().isEmpty() && (!SiteWork.natural(st) || SiteWork.earthwork(st)
+						|| st.is(Blocks.DIRT_PATH) || st.is(Blocks.GRAVEL) && !wet || st.is(Blocks.COARSE_DIRT) && kd == SLOPE && j == 0)) {
+					level.setBlock(pos, wet && t < water ? bedOf(stack) : fallback.get(Math.min(j, fallback.size() - 1)), SiteWork.FLAGS);
+				}
+			}
+		}
 		// caves and holes under made ground and the plateau are filled, so nothing caves in or opens later
 		{
 			BlockState deep = stack.get(stack.size() - 1);
@@ -1649,6 +1673,9 @@ final class Grade {
 	}
 
 	/** Water beside a cut column, standing higher than its new top, is walled off by a bank: nothing floods the cut. */
+	/** The shaping now gives a castle's land back to nature (see shape). */
+	private boolean leaving;
+
 	private static void sealWater(ServerLevel level, int x, int z, int t, int g, List<BlockState> stack, Set<Long> built) {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		for (int y = t + 1; y <= g + 1; y++) {
