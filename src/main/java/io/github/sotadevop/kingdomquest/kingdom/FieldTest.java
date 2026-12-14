@@ -353,6 +353,7 @@ public final class FieldTest {
 		problems.addAll(Storehouse.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
 		problems.addAll(Tram.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
 		signalReport(level, s, problems);
+		blastTest(level, Settlements.byHeart(server, heart), problems);
 		if (REBUILD.contains(sc.name())) {
 			s = rebuildTest(server, level, s, base, problems, dir, sc.name(), destroyedBefore);
 		}
@@ -378,6 +379,126 @@ public final class FieldTest {
 		}
 		SUMMARY.add("| " + sc.name() + " | " + (problems.isEmpty() ? "ok" : problems.size() + " findings") + " |");
 		return problems.isEmpty();
+	}
+
+	/**
+	 * Creeper damage (user, 2026-12-14: "Repair all" put the house back but not the grass, the ground and the road).
+	 * On the finished kingdom, first the undamaged ground must show nothing to repair; then three craters are blown
+	 * (radius 2.5): in a road, in the shaped grass away from anything built, and in the main buildings' ground near
+	 * the heart. After one full repair every solid block the kingdom placed or shaped there must be back.
+	 */
+	private static void blastTest(ServerLevel level, Settlement s, List<String> problems) {
+		List<Template.Placement> idle = Settlements.groundDamage(level, s, Set.of());
+		REPORT.append("Blast test: ").append(idle.size()).append(" ground block(s) to repair before any blast");
+		if (!idle.isEmpty()) {
+			BlockPos first = s.heart().offset(idle.get(0).offset());
+			REPORT.append(" (first at ").append(first.toShortString()).append(')');
+			problems.add("blast: " + idle.size() + " ground blocks to repair on an undamaged kingdom, first at " + first.toShortString());
+		}
+		REPORT.append(".\n");
+		Set<Long> allBuilt = new HashSet<>();
+		Set<Long> builtCols = new HashSet<>();
+		Map<Long, String> trackOf = new HashMap<>();
+		s.built().forEach((track, list) -> {
+			for (long l : list) {
+				allBuilt.add(l);
+				BlockPos b = BlockPos.of(l);
+				builtCols.add(BlockPos.asLong(b.getX(), 0, b.getZ()));
+				trackOf.putIfAbsent(l, track);
+			}
+		});
+		Map<String, BlockPos> spots = new LinkedHashMap<>();
+		spots.put("road", builtSpot(level, s, Progression.ROADS, 30));
+		spots.put("main ground", builtSpot(level, s, Settlement.MAIN, 8));
+		Grade g = Grade.of(level.getServer(), s);
+		BlockPos grass = null;
+		for (int r = 30; g != null && r <= 140 && grass == null; r += 5) {
+			for (int a = 0; a < 360 && grass == null; a += 15) {
+				int x = s.heart().getX() + (int) Math.round(r * Math.cos(Math.toRadians(a)));
+				int z = s.heart().getZ() + (int) Math.round(r * Math.sin(Math.toRadians(a)));
+				int t = g.repairTop(x, z);
+				if (t == Integer.MIN_VALUE || !level.getBlockState(new BlockPos(x, t, z)).is(Blocks.GRASS_BLOCK) || LordPlot.protects(s, new BlockPos(x, t, z))) {
+					continue;
+				}
+				boolean clear = true;
+				for (int dx = -4; dx <= 4 && clear; dx++) {
+					for (int dz = -4; dz <= 4 && clear; dz++) {
+						clear = !builtCols.contains(BlockPos.asLong(x + dx, 0, z + dz));
+					}
+				}
+				if (clear) {
+					grass = new BlockPos(x, t, z);
+				}
+			}
+		}
+		spots.put("grass", grass);
+		for (Map.Entry<String, BlockPos> e : spots.entrySet()) {
+			BlockPos c = e.getValue();
+			if (c == null) {
+				REPORT.append("- ").append(e.getKey()).append(": no spot found\n");
+				continue;
+			}
+			Map<Long, BlockState> before = new HashMap<>();
+			for (int dx = -3; dx <= 3; dx++) {
+				for (int dy = -3; dy <= 3; dy++) {
+					for (int dz = -3; dz <= 3; dz++) {
+						if (dx * dx + dy * dy + dz * dz > 6) {
+							continue;
+						}
+						BlockPos p = c.offset(dx, dy, dz);
+						BlockState st = level.getBlockState(p);
+						if (!st.isAir() && !st.canBeReplaced() && st.getFluidState().isEmpty()) {
+							before.put(p.asLong(), st);
+						}
+					}
+				}
+			}
+			for (long l : before.keySet()) {
+				level.setBlock(BlockPos.of(l), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
+			}
+			int set = Settlements.repairNow(level, s);
+			Map<String, Integer> lost = new TreeMap<>();
+			for (Map.Entry<Long, BlockState> b : before.entrySet()) {
+				BlockPos p = BlockPos.of(b.getKey());
+				if (!level.getBlockState(p).isAir()) {
+					continue;
+				}
+				int t = g == null ? Integer.MIN_VALUE : g.repairTop(p.getX(), p.getZ());
+				String kind = allBuilt.contains(b.getKey()) ? "built:" + trackOf.get(b.getKey())
+						: t != Integer.MIN_VALUE && p.getY() <= t ? "ground" : "other";
+				lost.merge(kind + " " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b.getValue().getBlock()).getPath(), 1, Integer::sum);
+			}
+			REPORT.append("- ").append(e.getKey()).append(" at ").append(c.toShortString()).append(": ").append(before.size())
+					.append(" blocks blown, ").append(set).append(" repaired");
+			if (lost.isEmpty()) {
+				REPORT.append(", all back\n");
+			} else {
+				REPORT.append(", STILL MISSING ").append(lost).append('\n');
+				lost.forEach((k, v) -> {
+					if (!k.startsWith("other")) {
+						problems.add("blast " + e.getKey() + ": " + v + " x " + k + " not repaired");
+					}
+				});
+			}
+		}
+		REPORT.append('\n');
+	}
+
+	/** A block of the track, solid with air above it, at least {@code min} blocks from the heart: where a creeper stands. */
+	private static BlockPos builtSpot(ServerLevel level, Settlement s, String track, int min) {
+		List<BlockPos> found = new ArrayList<>();
+		for (long l : s.built().getOrDefault(track, List.of())) {
+			BlockPos p = BlockPos.of(l);
+			if (Math.abs(p.getX() - s.heart().getX()) + Math.abs(p.getZ() - s.heart().getZ()) < min || LordPlot.protects(s, p)) {
+				continue;
+			}
+			BlockState st = level.getBlockState(p);
+			if (st.isCollisionShapeFullBlock(level, p) && level.getBlockState(p.above()).isAir()) {
+				found.add(p);
+			}
+		}
+		found.sort(java.util.Comparator.comparingInt((BlockPos p) -> Math.abs(p.getX() - s.heart().getX()) + Math.abs(p.getZ() - s.heart().getZ())));
+		return found.isEmpty() ? null : found.get(Math.min(found.size() - 1, found.size() / 4));
 	}
 
 	/**

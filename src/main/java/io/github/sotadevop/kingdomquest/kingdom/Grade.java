@@ -194,6 +194,19 @@ final class Grade {
 		return i < 0 ? Integer.MIN_VALUE : effTop(i);
 	}
 
+	/**
+	 * The top a shaped column was given (world y), for repairs: a crater there is damage to the kingdom's ground.
+	 * MIN_VALUE where the land was left as nature made it, or the shaping hasn't reached it yet.
+	 */
+	int repairTop(int x, int z) {
+		int c = index(x, z);
+		if (c < 0 || this.kind[c] == UNTOUCHED || !settled(x, z)) {
+			return Integer.MIN_VALUE;
+		}
+		int t = effTop(c);
+		return effKind(c, t) == UNTOUCHED ? Integer.MIN_VALUE : t;
+	}
+
 	/** True when the column lies on the plateau inside the walls (or its flat band outside them). */
 	boolean onPlateau(int x, int z) {
 		int i = index(x, z);

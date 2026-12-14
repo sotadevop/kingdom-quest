@@ -1016,6 +1016,54 @@ public final class Settlements {
 				}
 			}
 		}
+		out.addAll(0, groundDamage(level, s, unfixable));
+		return out;
+	}
+
+	/** How deep a crater in the shaped ground is filled again (a creeper's blast reaches about four blocks down). */
+	private static final int CRATER_DEPTH = 6;
+
+	/**
+	 * Craters in the ground the land shaping made (user, 2026-12-14: after a creeper only the house was repaired, not
+	 * the grass and the ground around it). A shaped column whose planned top is air was blown open: it is filled from
+	 * the bottom of the hole up to its planned top with the site's ground, grass (or the region's surface) on top.
+	 * Blocks the builders placed (floors, roads, cellars, the moat) are left to their own plan above; what the lord
+	 * dug himself, his plot, liquids and loose plants are never touched, and only loaded land is looked at.
+	 */
+	static List<Template.Placement> groundDamage(ServerLevel level, Settlement s, Set<Long> unfixable) {
+		MinecraftServer srv = level.getServer();
+		Grade g = Grade.of(srv, s);
+		if (g == null) {
+			return List.of();
+		}
+		Set<Long> allBuilt = new HashSet<>();
+		s.built().values().forEach(allBuilt::addAll);
+		BlockState surface = SiteWork.surface(level, s.heart());
+		BlockState under = SiteWork.subsoil(surface);
+		List<Template.Placement> out = new ArrayList<>();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		for (int x = g.x0; x < g.x0 + g.w; x++) {
+			for (int z = g.z0; z < g.z0 + g.d; z++) {
+				int t = g.repairTop(x, z);
+				if (t == Integer.MIN_VALUE || !level.isLoaded(pos.set(x, t, z)) || !level.getBlockState(pos).isAir()
+						|| allBuilt.contains(pos.asLong()) || unfixable.contains(pos.asLong()) || LordPlot.protects(s, pos)) {
+					continue;
+				}
+				int bottom = t;
+				while (bottom > t - CRATER_DEPTH && level.getBlockState(pos.set(x, bottom - 1, z)).isAir()
+						&& !allBuilt.contains(pos.asLong()) && !unfixable.contains(pos.asLong())) {
+					bottom--;
+				}
+				for (int y = bottom; y <= t; y++) {
+					long key = BlockPos.asLong(x, y, z);
+					if (allBuilt.contains(key) || unfixable.contains(key)) {
+						continue;
+					}
+					BlockPos off = new BlockPos(x - s.heart().getX(), y - s.heart().getY(), z - s.heart().getZ());
+					out.add(new Template.Placement(off, y == t ? surface : under, -1, new BlockPos(off.getX(), 0, off.getZ())));
+				}
+			}
+		}
 		return out;
 	}
 
@@ -1053,6 +1101,17 @@ public final class Settlements {
 			return st.setValue(half, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER).canSurvive(level, pos.below());
 		}
 		return st.canSurvive(level, pos);
+	}
+
+	/** Repairs all damage at once, in the repair's order (the field test's blast check). Returns the blocks set. */
+	static int repairNow(ServerLevel level, Settlement s) {
+		List<Template.Placement> list = new ArrayList<>(damaged(level, s));
+		list.sort(java.util.Comparator.comparingInt((Template.Placement p) -> attached(p.state()) ? 1 : 0));
+		for (Template.Placement p : list) {
+			BlockPos pos = s.heart().offset(p.offset());
+			level.setBlock(pos, neighbourShaped(p.state(), level, pos), NO_DROPS);
+		}
+		return list.size();
 	}
 
 	private static void startRepair(ServerPlayer player, Settlement s) {
