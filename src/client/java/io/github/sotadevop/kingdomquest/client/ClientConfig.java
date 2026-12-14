@@ -25,6 +25,8 @@ public final class ClientConfig {
 		boolean placementPreview = true;
 		/** The yellow dots (people) on the realm's plan. */
 		boolean peopleDots = true;
+		/** The blue dots (soldiers) on the realm's plan. */
+		boolean soldierDots = true;
 		/** The pink dots (animals) on the realm's plan. */
 		boolean animalDots = true;
 		/** The boxes of the pets that follow him, top left. */
@@ -117,6 +119,15 @@ public final class ClientConfig {
 
 	public static void setPeopleDots(boolean on) {
 		values.peopleDots = on;
+		save();
+	}
+
+	public static boolean soldierDots() {
+		return values.soldierDots;
+	}
+
+	public static void setSoldierDots(boolean on) {
+		values.soldierDots = on;
 		save();
 	}
 

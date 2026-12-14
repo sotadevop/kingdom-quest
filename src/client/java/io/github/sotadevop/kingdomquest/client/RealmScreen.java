@@ -359,11 +359,16 @@ public class RealmScreen extends Screen {
 				ClientConfig.setPeopleDots(!ClientConfig.peopleDots());
 				this.rebuildWidgets();
 			}).bounds(this.left + 8, fy, 100, 18).build()));
+			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable(ClientConfig.soldierDots()
+					? "kingdomquest.realm.soldier_dots_on" : "kingdomquest.realm.soldier_dots_off"), b -> {
+				ClientConfig.setSoldierDots(!ClientConfig.soldierDots());
+				this.rebuildWidgets();
+			}).bounds(this.left + 112, fy, 100, 18).build()));
 			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable(ClientConfig.animalDots()
 					? "kingdomquest.realm.animal_dots_on" : "kingdomquest.realm.animal_dots_off"), b -> {
 				ClientConfig.setAnimalDots(!ClientConfig.animalDots());
 				this.rebuildWidgets();
-			}).bounds(this.left + 112, fy, 100, 18).build()));
+			}).bounds(this.left + 216, fy, 100, 18).build()));
 		} else if (this.tab == 2 && this.picking != null) {
 			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("gui.back"), b -> {
 				this.picking = null;
@@ -947,7 +952,73 @@ public class RealmScreen extends Screen {
 	}
 
 	private int mapW() {
-		return W - 24;
+		return W - 24 - (this.tab == 1 ? LIST_W + 6 : 0); // the Buildings tab keeps its list right of the plan
+	}
+
+	/** Width of the building list beside the plan (user, 2026-12-14). */
+	private static final int LIST_W = 112;
+	private static final int LIST_ROW = 12;
+	/** The building picked in the list: its border lights up, all others are drawn black. */
+	private String pickedTrack;
+	private int listScroll;
+
+	/** The buildings the plan draws as boxes, A to Z by their names. */
+	private List<JsonObject> plotBuildings() {
+		List<JsonObject> out = new ArrayList<>();
+		for (JsonElement e : arr("buildings")) {
+			JsonObject b = e.getAsJsonObject();
+			String track = b.get("track").getAsString();
+			if (!(track.equals("roads") || track.equals("lamps") || track.equals("walls") || track.equals("cellar") || track.equals("gate"))) {
+				out.add(b);
+			}
+		}
+		out.sort(java.util.Comparator.comparing((JsonObject b) -> trackName(b), String.CASE_INSENSITIVE_ORDER));
+		return out;
+	}
+
+	private static String trackName(JsonObject b) {
+		return Component.translatable("kingdomquest.track." + b.get("track").getAsString()).getString();
+	}
+
+	private int listX() {
+		return mapX0() + mapW() + 6;
+	}
+
+	private int bListRows() {
+		return (mapH() - 14) / LIST_ROW;
+	}
+
+	/** Index into {@link #plotBuildings()} of the list row under the mouse, or -1. */
+	private int listRowAt(double mx, double my) {
+		int row = (int) Math.floor((my - (mapY0() + 14)) / LIST_ROW);
+		int idx = this.listScroll + row;
+		return mx >= listX() && mx < listX() + LIST_W && my >= mapY0() + 14 && row >= 0 && row < bListRows() && idx < plotBuildings().size() ? idx : -1;
+	}
+
+	private void drawBuildingList(GuiGraphicsExtractor g, int mouseX, int mouseY, Theme t) {
+		int x = listX(), y = mapY0();
+		g.fill(x, y, x + LIST_W, y + mapH(), 0xC0101418);
+		label(g, Component.translatable("kingdomquest.realm.buildings").getString(), x + 4, y + 3, 0xFFFFFFFF);
+		List<JsonObject> list = plotBuildings();
+		this.listScroll = Math.max(0, Math.min(this.listScroll, Math.max(0, list.size() - bListRows())));
+		int over = listRowAt(mouseX, mouseY);
+		for (int r = 0; r < bListRows() && this.listScroll + r < list.size(); r++) {
+			JsonObject b = list.get(this.listScroll + r);
+			int ry = y + 14 + r * LIST_ROW;
+			boolean picked = b.get("track").getAsString().equals(this.pickedTrack);
+			if (picked) {
+				g.fill(x + 1, ry, x + LIST_W - 1, ry + LIST_ROW, 0x8030E0FF);
+			} else if (this.listScroll + r == over) {
+				g.fill(x + 1, ry, x + LIST_W - 1, ry + LIST_ROW, 0x40FFFFFF);
+			}
+			String name = this.font.plainSubstrByWidth(trackName(b), LIST_W - 8);
+			label(g, name, x + 4, ry + 2, picked ? 0xFFFFFFFF : 0xFFE0E0E0);
+		}
+		if (list.size() > bListRows()) {
+			int barH = Math.max(10, (mapH() - 14) * bListRows() / list.size());
+			int barY = y + 14 + (mapH() - 14 - barH) * this.listScroll / Math.max(1, list.size() - bListRows());
+			g.fill(x + LIST_W - 3, barY, x + LIST_W - 1, barY + barH, 0xA0FFFFFF);
+		}
 	}
 
 	private int mapH() {
@@ -1202,6 +1273,10 @@ public class RealmScreen extends Screen {
 	private String hoverTrack;
 	private double pressX = -1, pressY = -1;
 
+	/** The highlight of the building picked in the list, and the soldiers' dots. */
+	private static final int PICKED = 0xFF30E0FF;
+	private static final int SOLDIER = 0xFF5090FF;
+
 	private void drawPlot(GuiGraphicsExtractor g, int mouseX, int mouseY, Theme t) {
 		double[] f = view(1);
 		this.hoverTrack = null;
@@ -1231,10 +1306,20 @@ public class RealmScreen extends Screen {
 					hover = b; // the smallest building under the mouse
 				}
 			}
-			Ui.boxOutline(g, x0, y0, x1 - x0, y1 - y0, last ? 0xFFFFD040 : over ? 0xFFFFFFFF : 0xC0101010);
+			if (this.pickedTrack != null) {
+				// one building picked in the list: its border lights up, every other one is black (user, 2026-12-14)
+				boolean picked = track.equals(this.pickedTrack);
+				Ui.boxOutline(g, x0, y0, x1 - x0, y1 - y0, picked ? PICKED : 0xE0101010);
+				if (picked) {
+					Ui.boxOutline(g, x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2, PICKED);
+				}
+			} else {
+				Ui.boxOutline(g, x0, y0, x1 - x0, y1 - y0, last ? 0xFFFFD040 : over ? 0xFFFFFFFF : 0xC0101010);
+			}
 			String name = Component.translatable("kingdomquest.track." + track).getString();
 			if (this.font.width(name) + 4 <= x1 - x0 && y1 - y0 >= 12) {
-				label(g, name, x0 + (x1 - x0 - this.font.width(name)) / 2, y0 + (y1 - y0 - 8) / 2, last ? 0xFFFFD040 : 0xFFFFFFFF);
+				label(g, name, x0 + (x1 - x0 - this.font.width(name)) / 2, y0 + (y1 - y0 - 8) / 2,
+						this.pickedTrack != null ? track.equals(this.pickedTrack) ? PICKED : 0xFFFFFFFF : last ? 0xFFFFD040 : 0xFFFFFFFF);
 			}
 		}
 		// each kind of dot can be hidden (user, 2026-12-13), remembered in the settings
@@ -1243,9 +1328,12 @@ public class RealmScreen extends Screen {
 				dot(g, f, e.getAsJsonObject(), 0xFFFF80C0);
 			}
 		}
-		if (ClientConfig.peopleDots()) {
-			for (JsonElement e : arr("people")) {
-				dot(g, f, e.getAsJsonObject(), 0xFFFFE040);
+		// workers yellow, soldiers blue (user, 2026-12-14: a third button and colour for the soldiers)
+		for (JsonElement e : arr("people")) {
+			JsonObject o = e.getAsJsonObject();
+			boolean soldier = o.has("guard") && o.get("guard").getAsBoolean();
+			if (soldier ? ClientConfig.soldierDots() : ClientConfig.peopleDots()) {
+				dot(g, f, o, soldier ? SOLDIER : 0xFFFFE040);
 			}
 		}
 		int hx = sx(f, this.data.get("hx").getAsInt());
@@ -1256,7 +1344,8 @@ public class RealmScreen extends Screen {
 		}
 		you(g, f);
 		scaleBar(g, f);
-		if (latest != null) {
+		drawBuildingList(g, mouseX, mouseY, t);
+		if (latest != null && this.pickedTrack == null) {
 			label(g, Component.translatable("kingdomquest.realm.latest", Component.translatable(latest.get("title").getAsString()), where(latest)).getString(),
 					mapX0() + 3, mapY0() + mapH() - 22, 0xFFFFD040);
 		}
@@ -1548,6 +1637,18 @@ public class RealmScreen extends Screen {
 				return true;
 			}
 		}
+		if (this.tab == 1 && listRowAt(mx, my) >= 0) {
+			// a building picked in the list lights up on the plan, and the plan moves to it; a second click lets go
+			JsonObject b = plotBuildings().get(listRowAt(mx, my));
+			String track = b.get("track").getAsString();
+			this.pickedTrack = track.equals(this.pickedTrack) ? null : track;
+			if (this.pickedTrack != null) {
+				double[] f = view(1);
+				f[1] = (b.get("x0").getAsInt() + b.get("x1").getAsInt() + 1) / 2.0;
+				f[2] = (b.get("z0").getAsInt() + b.get("z1").getAsInt() + 1) / 2.0;
+			}
+			return true;
+		}
 		if (this.tab == 1 && inMap(event.x(), event.y())) {
 			this.pressX = event.x();
 			this.pressY = event.y();
@@ -1596,6 +1697,10 @@ public class RealmScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (this.tab == 1 && scrollY != 0 && mouseX >= listX() && mouseX < listX() + LIST_W && mouseY >= mapY0() && mouseY < mapY0() + mapH()) {
+			this.listScroll = Math.max(0, this.listScroll + (scrollY > 0 ? -1 : 1));
+			return true;
+		}
 		if (this.tab <= 1 && inMap(mouseX, mouseY) && scrollY != 0) {
 			zoom(scrollY > 0 ? 1.25 : 0.8, mouseX, mouseY);
 			return true;

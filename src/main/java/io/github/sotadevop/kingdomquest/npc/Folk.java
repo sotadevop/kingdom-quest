@@ -28,7 +28,7 @@ public final class Folk {
 			case "Housewife" -> HOUSEWIFE;
 			case "Blacksmith", "Armorer", "Tanner", "Smelter", "Saddler" -> SMITH;
 			case "Merchant", "Cartographer", "Bard", "Nether Trader", "Storekeeper", "Dyer" -> BURGHER;
-			case "Steward", "Librarian", "Alchemist", "Chronicler", "Architect" -> SCHOLAR;
+			case "Steward", "Librarian", "Alchemist", "Chronicler", "Architect", "Priest" -> SCHOLAR;
 			case "Tinkerer", "Archaeologist", "Miller", "Carpenter", "Sawyer", "Builder" -> BUILDER;
 			case "Warchief", "Guard Captain" -> CAPTAIN;
 			case "Guard", "Knight" -> GUARD;

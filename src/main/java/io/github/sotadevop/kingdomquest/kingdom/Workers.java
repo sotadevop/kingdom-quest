@@ -63,8 +63,14 @@ final class Workers {
 			new Spec("quarry", 1, "Quarryman", "stone_pickaxe", -250, 27, "Good stone, my lord. The walls will stand a thousand years."),
 			new Spec("lumbercamp", 1, "Forester", "iron_axe", 265, 26, "For every tree we fell, we plant two."),
 			new Spec("minecamp", 1, "Prospector", "iron_pickaxe", -48, -225, "The seams run deep here. Mind the shaft."),
+			// behind the lectern, facing the pews (user, 2026-12-14: "a priest preaching in front of the podium")
+			new Spec(Progression.CHURCH, 1, "Priest", "book", 0, 0, "Peace be with you, my lord. All are welcome in this house."),
 			new Spec(Progression.TOWNHALL, 1, "Chronicler", "writable_book", 55, 8, "Every deed of the realm goes into my book. Shall I read to you?"));
 
+
+	/** The scholars' faces (skin variants) kept for the steward and the priest; the architect has 0 and 1. */
+	static final int STEWARD_FACE = 3;
+	static final int PRIEST_FACE = 2;
 
 	private Workers() {
 	}
@@ -80,8 +86,34 @@ final class Workers {
 		if (spec.track().equals(Progression.STOREHOUSE) && Storehouse.keeperPost(s) != null) {
 			return Storehouse.keeperPost(s);
 		}
+		if (spec.track().equals(Progression.CHURCH) && pulpit(s) != null) {
+			return pulpit(s);
+		}
 		return io.github.sotadevop.kingdomquest.building.Layout.at(s.heart(), Rotation.values()[s.rotation()], spec.track(), spec.x(),
 				Settlements.liftAt(s, spec.track(), spec.x(), spec.z()), spec.z()).offset(Settlements.outpostShift(s, spec.track()));
+	}
+
+	private static final java.util.Map<String, BlockPos> PULPITS = new java.util.HashMap<>();
+
+	/**
+	 * Where the priest stands: behind the church's lectern, on the side away from its book, so he faces the pews.
+	 * Found in the church's own plan (any region, any level); null before the church stands.
+	 */
+	static BlockPos pulpit(Settlement s) {
+		Progression.Step step = Progression.current(s, Progression.CHURCH);
+		if (step == null) {
+			return null;
+		}
+		String job = Settlements.template(s, step.building());
+		return PULPITS.computeIfAbsent(s.id() + "|" + job + "|" + s.heart().asLong() + "|" + s.rotation(), k -> {
+			for (io.github.sotadevop.kingdomquest.building.Template.Placement p : Settlements.placements(s, job)) {
+				if (p.state().is(net.minecraft.world.level.block.Blocks.LECTERN)) {
+					net.minecraft.core.Direction f = p.state().getValue(net.minecraft.world.level.block.LecternBlock.FACING);
+					return s.heart().offset(p.offset()).relative(f.getOpposite());
+				}
+			}
+			return null;
+		});
 	}
 
 	/**
@@ -122,8 +154,10 @@ final class Workers {
 		int region = io.github.sotadevop.kingdomquest.npc.Folk.region(s.style());
 		int outfit = io.github.sotadevop.kingdomquest.npc.Folk.outfit(job);
 		boolean female = io.github.sotadevop.kingdomquest.npc.Folk.female(outfit);
-		// the steward never looks like the architect: they share the scholars' faces, two each (see People.spawn)
-		npc.setSkin(io.github.sotadevop.kingdomquest.npc.Folk.skin(region, outfit, job.equals("Steward") ? 2 + Math.floorMod(seed >>> 3, 2) : seed >>> 3));
+		// the scholars' four faces: the architect has 0-1 (see People.spawn), the priest 2 (the black robe), the steward
+		// 3, so the three never look alike (user, 2026-12-14)
+		npc.setSkin(io.github.sotadevop.kingdomquest.npc.Folk.skin(region, outfit,
+				job.equals("Steward") ? STEWARD_FACE : job.equals("Priest") ? PRIEST_FACE : seed >>> 3));
 		String own = s.names().get("npcname|" + tag); // a name the lord gave him
 		String name = own != null ? own : io.github.sotadevop.kingdomquest.npc.Folk.name(region, female, seed >>> 7, used);
 		used.add(name);
@@ -288,9 +322,9 @@ final class Workers {
 			}
 			if (spec.name().equals("Steward")) {
 				int base = KingdomNpc.skinBase(npc.skin());
-				if (io.github.sotadevop.kingdomquest.npc.Folk.generated(base) && base % io.github.sotadevop.kingdomquest.npc.Folk.VARIANTS < 2
-						&& !s.names().containsKey("npcskin|" + tag)) {
-					npc.setSkin(npc.skin() + 2); // a steward from before: off the architect's faces
+				int face = Math.floorMod(base - io.github.sotadevop.kingdomquest.npc.Folk.FIRST, io.github.sotadevop.kingdomquest.npc.Folk.VARIANTS);
+				if (io.github.sotadevop.kingdomquest.npc.Folk.generated(base) && face != STEWARD_FACE && !s.names().containsKey("npcskin|" + tag)) {
+					npc.setSkin(npc.skin() - face + STEWARD_FACE); // a steward from before: off the architect's and priest's faces
 				}
 			}
 			keep(level, npc, spot);
