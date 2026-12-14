@@ -356,6 +356,7 @@ public final class FieldTest {
 		problems.addAll(Storehouse.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
 		problems.addAll(Tram.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
 		staffCheck(level, s, "final", problems);
+		teleportReport(level, s, problems);
 		signalReport(level, s, problems);
 		blastTest(level, Settlements.byHeart(server, heart), problems);
 		if (REBUILD.contains(sc.name())) {
@@ -1351,6 +1352,44 @@ public final class FieldTest {
 		if (architects != 1 || stewards > 1) { // the steward waits for an entity-ticking spot, which a test world may not have yet
 			problems.add("staff at " + when + ": " + architects + " architects, " + stewards + " stewards (want 1 and 1)");
 		}
+	}
+
+	/**
+	 * Where the map's teleport puts the lord for every building: before a door, facing it, and never inside the
+	 * building's outline (user, 2026-12-14: the tavern's back door, a house beside the citadel).
+	 */
+	private static void teleportReport(ServerLevel level, Settlement s, List<String> problems) {
+		StringBuilder line = new StringBuilder("Teleports: ");
+		int doors = 0;
+		int other = 0;
+		for (String track : Progression.ORDER) {
+			Progression.Step step = Progression.current(s, track);
+			if (step == null || s.built().getOrDefault(track, List.of()).isEmpty() || Progression.POSTERN.equals(track) || Progression.TRAM.equals(track)
+					|| Progression.ROADS.equals(track) || Progression.WALLS.equals(track) || "lamps".equals(track)) {
+				continue;
+			}
+			BlockPos[] spot = KingdomMap.front(level, s, track);
+			if (spot == null) {
+				problems.add("teleport to " + track + ": no spot");
+				continue;
+			}
+			boolean door = level.getBlockState(spot[1]).getBlock() instanceof DoorBlock;
+			doors += door ? 1 : 0;
+			other += door ? 0 : 1;
+			int[] o = Layout.outline(s.style(), step.building());
+			if (o != null) {
+				net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[s.rotation()];
+				BlockPos shift = Settlements.outpostShift(s, track);
+				BlockPos a = s.heart().offset(Layout.rel(r, o[0], 0, o[1])).offset(shift.getX(), 0, shift.getZ());
+				BlockPos c = s.heart().offset(Layout.rel(r, o[2], 0, o[3])).offset(shift.getX(), 0, shift.getZ());
+				if (spot[0].getX() > Math.min(a.getX(), c.getX()) && spot[0].getX() < Math.max(a.getX(), c.getX())
+						&& spot[0].getZ() > Math.min(a.getZ(), c.getZ()) && spot[0].getZ() < Math.max(a.getZ(), c.getZ())) {
+					problems.add("teleport to " + track + " lands inside the building at " + spot[0].toShortString());
+				}
+			}
+			line.append(track).append(door ? " door" : " side").append(", ");
+		}
+		REPORT.append(line).append("(").append(doors).append(" before a door, ").append(other).append(" before a side).\n\n");
 	}
 
 	private static void signalReport(ServerLevel level, Settlement s, List<String> problems) {
