@@ -50,10 +50,10 @@ public class RealmScreen extends Screen {
 	}
 
 	private static Layer layer(JsonObject data, String key) {
-		if (!data.has(key)) {
-			return null;
-		}
-		JsonObject o = data.getAsJsonObject(key);
+		return data.has(key) ? layerOf(data.getAsJsonObject(key)) : null;
+	}
+
+	private static Layer layerOf(JsonObject o) {
 		byte[] bytes = java.util.Base64.getDecoder().decode(o.get("data").getAsString());
 		if (o.has("z")) {
 			// the site's plan comes deflated (it covers the whole site, block by block)
@@ -74,10 +74,12 @@ public class RealmScreen extends Screen {
 	private final BlockPos heart;
 	private final List<Node> nodes = new ArrayList<>();
 	private final List<Button> themed = new ArrayList<>();
-	private final Layer land;
+	/** The land around each place of the realm (user, 2026-12-14: castles can lie very far apart; the rest stays dark). */
+	private final List<Layer> lands = new ArrayList<>();
+	private final List<Identifier> landTexs = new ArrayList<>();
+	private boolean painted;
 	private final Layer plan;
 	/** The two layers painted once into textures (user, 2026-11-18: the map was laggy when drawn cell by cell every frame). */
-	private Identifier landTex;
 	private Identifier planTex;
 	private static int serial;
 	/** What the two maps show: {pixels per block, centre x, centre z} for the realm map and the settlement plan. */
@@ -140,7 +142,16 @@ public class RealmScreen extends Screen {
 			JsonObject o = e.getAsJsonObject();
 			o.addProperty("uuid", "guard:" + o.get("ally").getAsString());
 		}
-		this.land = layer(this.data, "map");
+		if (this.data.has("lands")) {
+			for (JsonElement e : this.data.getAsJsonArray("lands")) {
+				Layer l = layerOf(e.getAsJsonObject());
+				if (l != null) {
+					this.lands.add(l);
+				}
+			}
+		} else if (layer(this.data, "map") != null) {
+			this.lands.add(layer(this.data, "map"));
+		}
 		this.plan = layer(this.data, "plan");
 		for (JsonElement e : arr("settlements")) {
 			JsonObject o = e.getAsJsonObject();
@@ -168,13 +179,18 @@ public class RealmScreen extends Screen {
 		}
 		if (r != null) {
 			next.mode = r.mode; // a refresh after an action: the same view
-
 			next.tab = r.tab;
 			next.scroll = r.scroll;
-			next.selA = r.selA;
-			next.selB = r.selB;
-			next.view[0] = r.view[0];
-			next.view[1] = r.view[1];
+			next.placeScroll = r.placeScroll;
+			if (next.hereId().equals(r.hereId())) {
+				next.selA = r.selA;
+				next.selB = r.selB;
+				next.view[0] = r.view[0];
+				next.view[1] = r.view[1];
+				next.whole = r.whole;
+				next.pickedTrack = r.pickedTrack;
+				next.listScroll = r.listScroll;
+			}
 		}
 		mc.setScreenAndShow(next);
 	}
@@ -232,20 +248,26 @@ public class RealmScreen extends Screen {
 	public void removed() {
 		super.removed();
 		TextureManager tm = Minecraft.getInstance().getTextureManager();
-		for (Identifier id : new Identifier[] {this.landTex, this.planTex}) {
+		List<Identifier> all = new ArrayList<>(this.landTexs);
+		all.add(this.planTex);
+		for (Identifier id : all) {
 			if (id != null) {
 				tm.release(id);
 			}
 		}
-		this.landTex = null;
+		this.landTexs.clear();
 		this.planTex = null;
+		this.painted = false;
 	}
 
 	/** The layers' textures, painted when first needed (again after another screen was shown over this one). */
 	private void paintLayers() {
-		if (this.landTex == null && this.planTex == null) {
+		if (!this.painted) {
+			this.painted = true;
 			int n = ++serial; // each screen its own textures: a refreshed screen is built before the old one goes
-			this.landTex = paint(this.land, "realm/land_" + n);
+			for (int i = 0; i < this.lands.size(); i++) {
+				this.landTexs.add(paint(this.lands.get(i), "realm/land_" + n + "_" + i));
+			}
 			this.planTex = paint(this.plan, "realm/plan_" + n);
 		}
 	}
@@ -290,8 +312,20 @@ public class RealmScreen extends Screen {
 				this.pickingAnimal = null;
 				this.rebuildWidgets();
 			}).bounds(this.left + 8 + k * (tabW + 2), this.top + 22, tabW, 18).build();
-			b.active = index != this.tab;
+			b.active = index != this.tab && (!this.whole || index == 0);
+			if (this.whole && index != 0) {
+				b.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("kingdomquest.realm.pick_castle")));
+			}
 			this.themed.add(this.addRenderableWidget(b));
+		}
+		if (this.whole && this.tab != 0) {
+			this.tab = 0;
+		}
+		// the castle selector (user, 2026-12-14): which castle the map, Buildings, People and Animals show
+		if (!"keeper".equals(this.mode)) {
+			int sx = this.left + 8 + this.font.width(this.title) + 10;
+			this.themed.add(this.addRenderableWidget(Button.builder(Component.literal(Text.fit(this.font, selectorLabel(), SELECTOR_W - 16) + " \u25BE"),
+					b -> this.selectorOpen = !this.selectorOpen).bounds(sx, this.top + 3, SELECTOR_W, 16).build()));
 		}
 		int fy = this.top + H - 24;
 		if (this.tab <= 1) {
@@ -308,7 +342,7 @@ public class RealmScreen extends Screen {
 			// the architect's map: pick two places and connect them with a road
 			Node a = this.selA == null ? null : node(this.selA);
 			Node b2 = this.selB == null ? null : node(this.selB);
-			this.themed.add(this.addRenderableWidget(connectButton(a, b2, fy)));
+			this.themed.add(this.addRenderableWidget(connectButton(a, b2, this.left + 8, fy)));
 		} else if (this.tab == 0) {
 			this.empire = new EditBox(this.font, this.left + W - 8 - 150, this.top + 4, 150, 14, Component.translatable("kingdomquest.realm.empire"));
 			this.empire.setMaxLength(32);
@@ -319,12 +353,14 @@ public class RealmScreen extends Screen {
 			Node a = this.selA == null ? null : node(this.selA);
 			Node b2 = this.selB == null ? null : node(this.selB);
 			int rx = this.left + 8;
-			if (steward()) {
-				// finding villages is the steward's (the map item doesn't have it: user, 2026-12-13)
-				this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable("kingdomquest.realm.find"), b -> send("realm_find"))
-						.bounds(rx, fy, 76, 18).build()));
-				rx += 80;
+			// finding villages and building roads are the map's (user, 2026-12-14), around the castle picked above
+			Button find = Button.builder(Component.translatable("kingdomquest.realm.find"), b -> send("realm_find")).bounds(rx, fy, 76, 18).build();
+			find.active = !this.whole;
+			if (this.whole) {
+				find.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("kingdomquest.realm.pick_castle")));
 			}
+			this.themed.add(this.addRenderableWidget(find));
+			rx += 80;
 			this.rename = new EditBox(this.font, rx, fy + 2, 90, 14, Component.translatable("kingdomquest.realm.name"));
 			this.rename.setMaxLength(32);
 			Node sel = this.selB != null ? b2 : a;
@@ -352,6 +388,7 @@ public class RealmScreen extends Screen {
 				travel.active = sel != null;
 				this.themed.add(this.addRenderableWidget(travel));
 			}
+			this.themed.add(this.addRenderableWidget(connectButton(a, b2, rx + 200, fy)));
 		} else if (this.tab == 1) {
 			// the yellow (people) and pink (animal) dots on the plan, each on or off
 			this.themed.add(this.addRenderableWidget(Button.builder(Component.translatable(ClientConfig.peopleDots()
@@ -452,7 +489,7 @@ public class RealmScreen extends Screen {
 	}
 
 	/** Connect the two places picked on the map with a road (the architect's). */
-	private Button connectButton(Node a, Node b2, int fy) {
+	private Button connectButton(Node a, Node b2, int x, int fy) {
 		Button connect = Button.builder(Component.translatable("kingdomquest.realm.connect"), b -> {
 			Node from = node(this.selA);
 			Node to = node(this.selB);
@@ -464,8 +501,11 @@ public class RealmScreen extends Screen {
 			if (from != null && to != null) {
 				send("realm_link|" + from.key() + "|" + to.key());
 			}
-		}).bounds(this.left + 8, fy, 80, 18).build();
+		}).bounds(x, fy, 80, 18).build();
 		connect.active = a != null && b2 != null && (a.settlement() || b2.settlement());
+		if (a != null && b2 != null && !a.settlement() && !b2.settlement()) {
+			connect.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("kingdomquest.realm.road_castle")));
+		}
 		return connect;
 	}
 
@@ -952,7 +992,165 @@ public class RealmScreen extends Screen {
 	}
 
 	private int mapW() {
-		return W - 24 - (this.tab == 1 ? LIST_W + 6 : 0); // the Buildings tab keeps its list right of the plan
+		return W - 24 - (this.tab <= 1 ? LIST_W + 6 : 0); // the Map and Buildings tabs keep their list right of the map
+	}
+
+	/** Blocks around the picked castle the realm map shows when it opens. */
+	private static final int CASTLE_AROUND = 450;
+	private static final int SELECTOR_W = 150;
+	/** The whole realm instead of one castle: the castle tabs wait until a castle is picked. */
+	private boolean whole;
+	private boolean selectorOpen;
+	private int placeScroll;
+
+	private String hereId() {
+		return this.data.has("here") ? this.data.get("here").getAsString() : "";
+	}
+
+	private String selectorLabel() {
+		if (this.whole) {
+			return Component.translatable("kingdomquest.realm.whole").getString();
+		}
+		Node n = node(hereId());
+		return n == null ? Component.translatable("kingdomquest.realm.title").getString() : n.name();
+	}
+
+	/** The selector's entries: each castle (its id), then the whole realm ("*"). */
+	private List<String[]> selectorEntries() {
+		List<String[]> out = new ArrayList<>();
+		this.nodes.stream().filter(Node::settlement).sorted(java.util.Comparator.comparing(Node::name, String.CASE_INSENSITIVE_ORDER))
+				.forEach(n -> out.add(new String[] {n.key(), n.name()}));
+		out.add(new String[] {"*", Component.translatable("kingdomquest.realm.whole").getString()});
+		return out;
+	}
+
+	private int selectorX() {
+		return this.left + 8 + this.font.width(this.title) + 10;
+	}
+
+	private void drawSelector(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		if (!this.selectorOpen) {
+			return;
+		}
+		List<String[]> entries = selectorEntries();
+		int x = selectorX(), y = this.top + 20;
+		g.fill(x - 1, y - 1, x + SELECTOR_W + 1, y + entries.size() * LIST_ROW + 1, 0xFF000000);
+		g.fill(x, y, x + SELECTOR_W, y + entries.size() * LIST_ROW, 0xF0202428);
+		for (int i = 0; i < entries.size(); i++) {
+			int ry = y + i * LIST_ROW;
+			String[] e = entries.get(i);
+			boolean current = e[0].equals("*") ? this.whole : !this.whole && e[0].equals(hereId());
+			if (mouseX >= x && mouseX < x + SELECTOR_W && mouseY >= ry && mouseY < ry + LIST_ROW) {
+				g.fill(x, ry, x + SELECTOR_W, ry + LIST_ROW, 0x40FFFFFF);
+			}
+			label(g, Text.fit(this.font, e[1], SELECTOR_W - 8), x + 4, ry + 2, current ? PICKED : 0xFFFFFFFF);
+		}
+	}
+
+	/** A click while the selector is open: an entry picks a castle (or the whole realm); anywhere else closes it. */
+	private boolean selectorClick(double mx, double my) {
+		if (!this.selectorOpen) {
+			return false;
+		}
+		this.selectorOpen = false;
+		List<String[]> entries = selectorEntries();
+		int x = selectorX(), y = this.top + 20;
+		int i = (int) Math.floor((my - y) / LIST_ROW);
+		if (mx >= x && mx < x + SELECTOR_W && my >= y && i >= 0 && i < entries.size()) {
+			String id = entries.get(i)[0];
+			if (id.equals("*")) {
+				this.whole = true;
+				this.tab = 0;
+				this.view[0] = null;
+			} else if (id.equals(hereId())) {
+				this.whole = false;
+				this.view[0] = null;
+			} else {
+				send("realm_focus|" + id); // the server sends that castle's realm: map, buildings, people, animals
+				return true;
+			}
+			this.rebuildWidgets();
+		}
+		return true;
+	}
+
+	/** The Map tab's list (user, 2026-12-14): the castles, then the villages, each with the castles its roads join. */
+	private List<Node> placeRows() {
+		List<Node> out = new ArrayList<>();
+		out.add(null); // "Castles"
+		this.nodes.stream().filter(Node::settlement).sorted(java.util.Comparator.comparing(Node::name, String.CASE_INSENSITIVE_ORDER)).forEach(out::add);
+		out.add(null); // "Villages"
+		this.nodes.stream().filter(n -> !n.settlement()).sorted(java.util.Comparator.comparing(Node::name, String.CASE_INSENSITIVE_ORDER)).forEach(out::add);
+		return out;
+	}
+
+	/** The castles a village's roads join, by name. */
+	private List<String> joins(Node v) {
+		List<String> out = new ArrayList<>();
+		for (JsonElement e : arr("links")) {
+			JsonObject l = e.getAsJsonObject();
+			Node from = node(l.get("from").getAsString());
+			if (from != null && l.get("to").getAsString().equals(v.key()) && !out.contains(from.name())) {
+				out.add(from.name());
+			}
+		}
+		return out;
+	}
+
+	private int placeRowAt(double mx, double my) {
+		int row = (int) Math.floor((my - (mapY0() + 2)) / LIST_ROW);
+		int idx = this.placeScroll + row;
+		return mx >= listX() && mx < listX() + LIST_W && my >= mapY0() + 2 && row >= 0 && row < (mapH() - 4) / LIST_ROW && idx < placeRows().size() ? idx : -1;
+	}
+
+	private void drawPlaceList(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		int x = listX(), y = mapY0();
+		g.fill(x, y, x + LIST_W, y + mapH(), 0xC0101418);
+		List<Node> rows = placeRows();
+		int visible = (mapH() - 4) / LIST_ROW;
+		this.placeScroll = Math.max(0, Math.min(this.placeScroll, Math.max(0, rows.size() - visible)));
+		int over = placeRowAt(mouseX, mouseY);
+		boolean castles = true;
+		for (int i = 0; i < this.placeScroll; i++) {
+			if (rows.get(i) == null) {
+				castles = i == 0;
+			}
+		}
+		Node tip = null;
+		for (int r = 0; r < visible && this.placeScroll + r < rows.size(); r++) {
+			Node n = rows.get(this.placeScroll + r);
+			int ry = y + 2 + r * LIST_ROW;
+			if (n == null) {
+				boolean first = this.placeScroll + r == 0;
+				label(g, Component.translatable(first ? "kingdomquest.realm.castles" : "kingdomquest.realm.villages").getString(), x + 4, ry + 2, 0xFFF0C070);
+				continue;
+			}
+			boolean sel = n.key().equals(this.selA) || n.key().equals(this.selB);
+			if (sel) {
+				g.fill(x + 1, ry, x + LIST_W - 1, ry + LIST_ROW, 0x8030E0FF);
+			} else if (this.placeScroll + r == over) {
+				g.fill(x + 1, ry, x + LIST_W - 1, ry + LIST_ROW, 0x40FFFFFF);
+			}
+			if (this.placeScroll + r == over) {
+				tip = n;
+			}
+			int c = n.color() >= 0 ? 0xFF000000 | DyeColor.byId(n.color()).getTextureDiffuseColor() : 0xFF4CAF50;
+			g.fill(x + 4, ry + 3, x + 9, ry + 8, c);
+			label(g, Text.fit(this.font, n.name(), LIST_W - 18), x + 12, ry + 2, !n.settlement() || !n.key().equals(hereId()) ? 0xFFE0E0E0 : PICKED);
+		}
+		if (tip != null) {
+			List<Component> lines = new ArrayList<>(List.of(Component.literal(tip.name())));
+			if (!tip.settlement()) {
+				List<String> j = joins(tip);
+				lines.add(j.isEmpty() ? Component.translatable("kingdomquest.realm.no_road")
+						: j.size() == 1 ? Component.translatable("kingdomquest.realm.joined_to", j.get(0))
+						: Component.translatable("kingdomquest.realm.between", String.join(", ", j.subList(0, j.size() - 1)), j.get(j.size() - 1)));
+			}
+			if (tip.about() != null) {
+				lines.add(Component.literal(tip.about()));
+			}
+			g.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+		}
 	}
 
 	/** Width of the building list beside the plan (user, 2026-12-14). */
@@ -1050,6 +1248,11 @@ public class RealmScreen extends Screen {
 	}
 
 	private double[] realmFit() {
+		if (!this.whole) {
+			// the castle picked and its surroundings (user, 2026-12-14)
+			int hx = this.data.get("hx").getAsInt(), hz = this.data.get("hz").getAsInt();
+			return fit(List.of(new int[] {hx - CASTLE_AROUND, hz - CASTLE_AROUND}, new int[] {hx + CASTLE_AROUND, hz + CASTLE_AROUND}));
+		}
 		List<int[]> pts = new ArrayList<>();
 		this.nodes.forEach(n -> pts.add(new int[] {n.x(), n.z()}));
 		int px = this.data.get("px").getAsInt();
@@ -1173,7 +1376,9 @@ public class RealmScreen extends Screen {
 			g.fill(mapX0(), mapY0(), mapX0() + mapW(), mapY0() + mapH(), 0xFF14181C);
 			double[] f = view(this.tab);
 			paintLayers();
-			drawLayer(g, this.land, this.landTex, f);
+			for (int i = 0; i < this.lands.size() && i < this.landTexs.size(); i++) {
+				drawLayer(g, this.lands.get(i), this.landTexs.get(i), f);
+			}
 			if (this.tab == 1) {
 				drawLayer(g, this.plan, this.planTex, f);
 			}
@@ -1194,6 +1399,7 @@ public class RealmScreen extends Screen {
 			case 2 -> drawList(g, arr(guardView ? "guard" : "people"), true, t, mouseX, mouseY);
 			default -> drawList(g, petsView ? pets() : arr("animals"), false, t, mouseX, mouseY);
 		}
+		drawSelector(g, mouseX, mouseY);
 	}
 
 	private void drawMap(GuiGraphicsExtractor g, int mouseX, int mouseY, Theme t) {
@@ -1227,7 +1433,7 @@ public class RealmScreen extends Screen {
 		}
 		you(g, f);
 		scaleBar(g, f);
-		vassalList(g);
+		drawPlaceList(g, mouseX, mouseY);
 		label(g, Component.translatable("kingdomquest.realm.map_hint").getString(), mapX0() + 3, mapY0() + mapH() - 11, 0xFFE0E0E0);
 		if (hover != null) {
 			List<Component> lines = new ArrayList<>(List.of(Component.literal(hover.name() + "  (" + hover.x() + ", " + hover.z() + ")")));
@@ -1581,6 +1787,26 @@ public class RealmScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		double mx = event.x(), my = event.y();
+		if (selectorClick(mx, my)) {
+			return true;
+		}
+		if (this.tab == 0 && placeRowAt(mx, my) >= 0) {
+			// a place picked in the list: picked as on the map, and the map moves to it
+			Node n = placeRows().get(placeRowAt(mx, my));
+			if (n != null) {
+				if (this.selA == null || this.selB != null || n.key().equals(this.selA)) {
+					this.selA = n.key();
+					this.selB = null;
+				} else {
+					this.selB = n.key();
+				}
+				double[] f = view(0);
+				f[1] = n.x();
+				f[2] = n.z();
+				this.rebuildWidgets();
+			}
+			return true;
+		}
 		if (this.tab == 2 && this.picking != null && inMap(mx, my)) {
 			List<int[]> looks = looks();
 			int col = (int) Math.floor((mx - mapX0() - 4) / CELL_W);
@@ -1697,6 +1923,10 @@ public class RealmScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (this.tab == 0 && scrollY != 0 && mouseX >= listX() && mouseX < listX() + LIST_W && mouseY >= mapY0() && mouseY < mapY0() + mapH()) {
+			this.placeScroll = Math.max(0, this.placeScroll + (scrollY > 0 ? -1 : 1));
+			return true;
+		}
 		if (this.tab == 1 && scrollY != 0 && mouseX >= listX() && mouseX < listX() + LIST_W && mouseY >= mapY0() && mouseY < mapY0() + mapH()) {
 			this.listScroll = Math.max(0, this.listScroll + (scrollY > 0 ? -1 : 1));
 			return true;

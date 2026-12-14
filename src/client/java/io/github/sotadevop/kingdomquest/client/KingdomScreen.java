@@ -179,19 +179,14 @@ public class KingdomScreen extends Screen {
 				this.buildButtons.add(this.addRenderableWidget(visit));
 			}
 		}
-		// the bottom bar (user, 2026-12-13): Maintenance on the left, Done on the right; the realm (map to connect
-		// roads, the list of buildings) beside Maintenance. The rest of the realm, the colour, the drawbridge and the
-		// chronicle are the steward's.
+		// the bottom bar (user, 2026-12-13): Maintenance on the left, Done on the right. The architect builds and keeps
+		// his castle up, nothing else (user, 2026-12-14): the realm, roads and villages are the kingdom map's.
 		Button maintenance = Button.builder(Component.translatable("kingdomquest.maintenance.title"), b ->
 				this.minecraft.setScreenAndShow(new MaintenanceScreen(this.info, this))).bounds(this.left + 8, this.top + this.h - 24, 90, 18).build();
 		if (this.info.damaged() > 0) {
 			maintenance.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("kingdomquest.menu.repair", this.info.damaged())));
 		}
 		this.tabButtons.add(this.addRenderableWidget(maintenance));
-		this.tabButtons.add(this.addRenderableWidget(Button.builder(Component.translatable("kingdomquest.realm.open"), b -> {
-			Nav.expect(this);
-			ClientPlayNetworking.send(new io.github.sotadevop.kingdomquest.kingdom.ActionPayload(this.info.heart(), "realm|architect"));
-		}).bounds(this.left + 8 + 90 + 4, this.top + this.h - 24, 70, 18).build()));
 		this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> this.onClose())
 				.bounds(this.left + W - 8 - 70, this.top + this.h - 24, 70, 18).build());
 	}

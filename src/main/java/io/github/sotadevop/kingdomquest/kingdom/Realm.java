@@ -43,6 +43,10 @@ final class Realm {
 		return player.getName().getString() + "'s Realm";
 	}
 
+	/** Land shown around each place on the realm map, and the largest piece one layer covers at full detail. */
+	private static final int LAND_AROUND = 384;
+	private static final int LAND_MAX = 1280;
+
 	/** Who shows the realm, and so which parts of it (user, 2026-12-13): see RealmScreen. */
 	static final String ARCHITECT = "architect";
 	static final String STEWARD = "steward";
@@ -127,7 +131,39 @@ final class Realm {
 			}
 		}
 		WorldMap.refresh(level, here.heart(), 7);
-		j.add("map", WorldMap.layer(server, minX - 320, minZ - 320, maxX + 320, maxZ + 320));
+		// the land only around each place (user, 2026-12-14: castles can lie very far apart): one piece per group of
+		// places close together, the rest of the realm stays dark with the roads drawn over it
+		List<int[]> boxes = new ArrayList<>();
+		List<int[]> spots = new ArrayList<>();
+		spots.add(new int[] {(int) player.getX(), (int) player.getZ()});
+		for (JsonArray list : List.of(settlements, villages)) {
+			for (com.google.gson.JsonElement e : list) {
+				spots.add(new int[] {e.getAsJsonObject().get("x").getAsInt(), e.getAsJsonObject().get("z").getAsInt()});
+			}
+		}
+		for (int[] p : spots) {
+			boxes.add(new int[] {p[0] - LAND_AROUND, p[1] - LAND_AROUND, p[0] + LAND_AROUND, p[1] + LAND_AROUND});
+		}
+		for (boolean merged = true; merged; ) { // boxes that overlap become one, while it stays at full detail
+			merged = false;
+			for (int i = 0; i < boxes.size() && !merged; i++) {
+				for (int k = i + 1; k < boxes.size() && !merged; k++) {
+					int[] p = boxes.get(i), q = boxes.get(k);
+					int[] u = {Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[2], q[2]), Math.max(p[3], q[3])};
+					boolean overlap = p[0] <= q[2] && q[0] <= p[2] && p[1] <= q[3] && q[1] <= p[3];
+					if (overlap && Math.max(u[2] - u[0], u[3] - u[1]) <= LAND_MAX) {
+						boxes.set(i, u);
+						boxes.remove(k);
+						merged = true;
+					}
+				}
+			}
+		}
+		JsonArray lands = new JsonArray();
+		for (int[] b : boxes) {
+			lands.add(WorldMap.layer(server, b[0], b[1], b[2], b[3], true));
+		}
+		j.add("lands", lands);
 		// buildings of this settlement
 		JsonArray buildings = new JsonArray();
 		String last = here.names().getOrDefault("last_built", "");
@@ -408,7 +444,13 @@ final class Realm {
 					}
 				}
 			}
-			case "realm_find" -> findVillages(server, player);
+			case "realm_find" -> findVillages(server, player, here);
+			case "realm_focus" -> {
+				// the castle selector (user, 2026-12-14): the map and the castle's tabs show the castle picked
+				Settlement target = byId(server, player, a.length > 1 ? a[1] : "");
+				send(player, target == null ? here : target);
+				return;
+			}
 			case "realm_link" -> {
 				Settlement from = byId(server, player, a.length > 1 ? a[1] : "");
 				String to = a.length > 2 ? a[2] : "";
@@ -528,8 +570,8 @@ final class Realm {
 		return null;
 	}
 
-	/** Looks for villages around every settlement of the realm (here and 500 blocks out in each direction). */
-	private static void findVillages(MinecraftServer server, ServerPlayer player) {
+	/** Looks for villages around the castle picked in the map (there and 500 blocks out in each direction). */
+	private static void findVillages(MinecraftServer server, ServerPlayer player, Settlement here) {
 		ServerLevel level = server.overworld();
 		List<BlockPos> known = new ArrayList<>();
 		List<Settlement> mine = owned(server, player.getUUID());
@@ -543,6 +585,9 @@ final class Realm {
 		}
 		int found = 0;
 		for (Settlement o : mine) {
+			if (!o.id().equals(here.id())) {
+				continue;
+			}
 			Settlement cur = o;
 			for (int[] d : new int[][] {{0, 0}, {500, 0}, {-500, 0}, {0, 500}, {0, -500}}) {
 				BlockPos v = level.findNearestMapStructure(StructureTags.VILLAGE, o.heart().offset(d[0], 0, d[1]), 40, false);

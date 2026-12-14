@@ -324,6 +324,11 @@ final class WorldMap {
 
 	/** The remembered map of an area, at 4, 8 or 16 blocks per cell so it stays at most 320 cells wide. */
 	static JsonObject layer(MinecraftServer server, int x0, int z0, int x1, int z1) {
+		return layer(server, x0, z0, x1, z1, false);
+	}
+
+	/** The same, sent deflated when {@code deflate} (the realm's land around every place, many layers at once). */
+	static JsonObject layer(MinecraftServer server, int x0, int z0, int x1, int z1, boolean deflate) {
 		open(server);
 		int step = 4;
 		while (Math.max(x1 - x0, z1 - z0) / step > 320 && step < 16) {
@@ -344,7 +349,7 @@ final class WorldMap {
 				}
 			}
 		}
-		return json(x0, z0, step, w, h, px);
+		return json(x0, z0, step, w, h, px, deflate);
 	}
 
 	/** Largest side of a site's plan in blocks at one block per pixel; a bigger site is drawn at two blocks per pixel. */

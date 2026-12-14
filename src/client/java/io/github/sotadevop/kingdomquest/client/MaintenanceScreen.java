@@ -48,6 +48,9 @@ public class MaintenanceScreen extends RowsScreen {
 						idle ? null : Component.translatable("kingdomquest.maintenance.busy")),
 				new Row(Ui.red(Component.translatable("kingdomquest.menu.undo", this.info.changed())),
 						() -> confirm("kingdomquest.confirm.undo", "undo_changes", this.info.changed()), idle && this.info.changed() > 0,
-						this.info.changed() > 0 ? null : Component.translatable("kingdomquest.maintenance.no_changes")));
+						this.info.changed() > 0 ? null : Component.translatable("kingdomquest.maintenance.no_changes")),
+				// the kingdom's items made new (user, 2026-12-14: with the other upkeep, not at the steward)
+				new Row(Component.translatable("kingdomquest.kit.replace"), () -> send("replace_items"), true,
+						Component.translatable("kingdomquest.kit.replace_hint")));
 	}
 }

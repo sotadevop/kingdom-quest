@@ -9,8 +9,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The steward runs the realm, the architect builds it (user, 2026-12-13): the kingdom's colour, the drawbridge, the
- * realm (map, travel, names, people, animals) and the chronicle. A top-level window: Done closes it.
+ * The steward runs his castle day to day (user, 2026-12-14): the colour, the drawbridge and the chronicle. The realm
+ * (map, travel, names, people, animals, roads) is the kingdom map's; the castle items are in the architect's
+ * Maintenance. A top-level window: Done closes it.
  */
 public class StewardScreen extends RowsScreen {
 	private final KingdomInfoPayload info;
@@ -29,13 +30,7 @@ public class StewardScreen extends RowsScreen {
 	@Override
 	protected List<Row> rows() {
 		List<Row> rows = new ArrayList<>();
-		rows.add(new Row(Component.translatable("kingdomquest.realm.open"), () -> ask("realm|steward"), true,
-				Component.translatable("kingdomquest.steward.realm_hint")));
 		rows.add(new Row(Component.translatable("kingdomquest.chronicle.open"), () -> ask("chronicle"), true, null));
-		rows.add(new Row(Component.translatable("kingdomquest.kit.replace"), () -> {
-			ClientPlayNetworking.send(new ActionPayload(this.info.heart(), "replace_items"));
-			this.minecraft.setScreenAndShow(null);
-		}, true, Component.translatable("kingdomquest.kit.replace_hint")));
 		rows.add(new Row(Component.translatable("kingdomquest.menu.color"),
 				() -> this.minecraft.setScreenAndShow(new ColorScreen(this.info.heart(), this.info.color(), this)), this.info.percent() < 0,
 				this.info.percent() < 0 ? null : Component.translatable("kingdomquest.maintenance.busy")));
