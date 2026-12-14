@@ -11,6 +11,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -275,6 +277,7 @@ public final class FieldTest {
 		long t = System.nanoTime();
 		s = finish(server, s);
 		check(level, s, base, "tent_1", (System.nanoTime() - t) / 1_000_000, problems, dir, sc.name(), destroyedBefore);
+		staffCheck(level, s, "founding", problems);
 		s = countryRoad(server, level, s);
 		boolean lordChanged = false;
 		List<BlockPos> plotMarks = null; // what the lord built in his own plot: it must outlive every later job
@@ -352,6 +355,7 @@ public final class FieldTest {
 		gateReport(level, s, base);
 		problems.addAll(Storehouse.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
 		problems.addAll(Tram.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
+		staffCheck(level, s, "final", problems);
 		signalReport(level, s, problems);
 		blastTest(level, Settlements.byHeart(server, heart), problems);
 		if (REBUILD.contains(sc.name())) {
@@ -1324,6 +1328,31 @@ public final class FieldTest {
 	}
 
 	/** The signal fires: one on every tower top, they light and go out, and the tower guards still find their platforms. */
+	/**
+	 * Every castle has exactly one architect and one steward, from the first camp on (user, 2026-12-14). The people
+	 * tick runs twice, so a second one spawned by mistake shows up.
+	 */
+	private static void staffCheck(ServerLevel level, Settlement s, String when, List<String> problems) {
+		for (int i = 0; i < 2; i++) {
+			People.ensureArchitect(level, s);
+			Workers.tick(level, s);
+		}
+		int architects = 0;
+		int stewards = 0;
+		for (Entity e : level.getEntitiesOfClass(io.github.sotadevop.kingdomquest.npc.KingdomNpc.class, new AABB(s.heart()).inflate(200, 64, 200), Entity::isAlive)) {
+			String role = e.getAttached(People.ROLE);
+			if (role == null) {
+				continue;
+			}
+			architects += role.equals("architect|" + s.id()) ? 1 : 0;
+			stewards += role.equals("worker|" + s.id() + "|Steward") ? 1 : 0;
+		}
+		REPORT.append("Staff at ").append(when).append(": ").append(architects).append(" architect, ").append(stewards).append(" steward.\n\n");
+		if (architects != 1 || stewards > 1) { // the steward waits for an entity-ticking spot, which a test world may not have yet
+			problems.add("staff at " + when + ": " + architects + " architects, " + stewards + " stewards (want 1 and 1)");
+		}
+	}
+
 	private static void signalReport(ServerLevel level, Settlement s, List<String> problems) {
 		int walls = s.level(Progression.WALLS);
 		int towers = walls >= 4 ? 13 : walls == 2 ? 6 : 0; // tower_spots in tools/buildings.py

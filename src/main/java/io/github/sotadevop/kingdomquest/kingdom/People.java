@@ -222,7 +222,7 @@ final class People {
 		// villagers from older versions of the mod (before our own NPCs) are retired
 		level.getEntitiesOfClass(net.minecraft.world.entity.npc.villager.Villager.class, new AABB(s.heart()).inflate(96, 48, 96),
 				v -> v.getAttached(ROLE) != null).forEach(Entity::discard);
-		if (s.level(Settlement.MAIN) < 4 || !level.isLoaded(s.heart())) {
+		if (s.level(Settlement.MAIN) < 1 || !level.isLoaded(s.heart())) { // from the founding, beside the steward (user, 2026-12-14)
 			return;
 		}
 		List<KingdomNpc> there = find(level, s, ARCHITECT);
