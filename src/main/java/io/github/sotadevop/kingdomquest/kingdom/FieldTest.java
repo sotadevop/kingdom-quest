@@ -367,6 +367,9 @@ public final class FieldTest {
 		if (!levels.isEmpty()) {
 			problems.add("not at the last level: " + levels);
 		}
+		if (REMOVE.contains(sc.name())) {
+			removalTest(server, level, Settlements.byHeart(server, heart), base, problems);
+		}
 		REPORT.append('\n');
 		for (String p : problems) {
 			REPORT.append("- ").append(p).append('\n');
@@ -379,6 +382,73 @@ public final class FieldTest {
 		}
 		SUMMARY.add("| " + sc.name() + " | " + (problems.isEmpty() ? "ok" : problems.size() + " findings") + " |");
 		return problems.isEmpty();
+	}
+
+	/** Sites where the finished kingdom is removed at the very end (it is gone afterwards). */
+	private static final Set<String> REMOVE = Set.of("plains", "forest", "windswept_hills");
+
+	/**
+	 * "Remove castle" (user, 2026-12-14: natural land at the old heights): the whole kingdom is removed and its land
+	 * shaped back at once. Nothing it built may stand above the ground, nobody of it may be left, the castle must be
+	 * forgotten, and the ground must lie near its old heights (measured against the land before the founding).
+	 */
+	private static void removalTest(MinecraftServer server, ServerLevel level, Settlement s, Snapshot base, List<String> problems) {
+		if (s == null) {
+			return;
+		}
+		Set<Long> was = new HashSet<>();
+		s.built().values().forEach(was::addAll);
+		String id = s.id().toString();
+		Settlement r = Settlements.beginRemoval(server, s);
+		Grade g = Grade.of(server, r);
+		if (g != null) {
+			g.shapeAll(level, r);
+		}
+		Settlements.removalTick(server, r);
+		boolean gone = Settlements.byHeart(server, s.heart()) == null;
+		int left = 0;
+		String sample = null;
+		for (long l : was) {
+			BlockPos p = BlockPos.of(l);
+			BlockState st = level.getBlockState(p);
+			int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()) - 1;
+			if (!st.isAir() && st.getFluidState().isEmpty() && !SiteWork.natural(st) && !SiteWork.earthwork(st) && p.getY() >= ground - 1) {
+				left++;
+				if (sample == null) {
+					sample = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath() + " at " + p.toShortString();
+				}
+			}
+		}
+		int people = 0;
+		for (net.minecraft.world.entity.Entity e : level.getAllEntities()) {
+			if (People.role(e).contains(id)) {
+				people++;
+			}
+		}
+		int n = 2 * R + 1, cols = 0, near = 0;
+		long diff = 0;
+		for (int i = 0; i < n; i += 2) {
+			for (int k = 0; k < n; k += 2) {
+				int before = base.ground()[i * n + k];
+				if (before == Integer.MIN_VALUE) {
+					continue;
+				}
+				int now = SiteWork.groundDeep(level, base.x0() + i, base.z0() + k, s.heart().getY());
+				cols++;
+				diff += Math.abs(now - before);
+				if (Math.abs(now - before) <= 2) {
+					near++;
+				}
+			}
+		}
+		double mean = cols == 0 ? 0 : (double) diff / cols;
+		REPORT.append("Removal: castle ").append(gone ? "forgotten" : "STILL LISTED").append(", ").append(left).append(" built block(s) left standing")
+				.append(sample == null ? "" : " (first: " + sample + ")").append(", ").append(people).append(" of its people or animals left, ground ")
+				.append(String.format("%.1f", mean)).append(" blocks from its old height on average, ").append(cols == 0 ? 0 : near * 100 / cols)
+				.append("% within 2 blocks.\n\n");
+		if (!gone || left > 0 || people > 0 || mean > 3) {
+			problems.add("removal: forgotten " + gone + ", " + left + " built blocks left, " + people + " people/animals left, mean height off " + String.format("%.1f", mean));
+		}
 	}
 
 	/**

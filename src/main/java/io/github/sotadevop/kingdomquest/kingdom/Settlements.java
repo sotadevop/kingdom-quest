@@ -792,7 +792,8 @@ public final class Settlements {
 			case "repair" -> startRepair(player, s);
 			case "undo_changes" -> undoChanges(player, s);
 			case "rebuild" -> startRebuild(player, s);
-			case "replace_items" -> Kit.replace(srv, player); // the steward's (user, 2026-12-13)
+			case "replace_items" -> Kit.replace(srv, player); // in Maintenance (user, 2026-12-14)
+			case "remove_castle" -> startRemoval(player, s);
 			default -> {
 				if (action.startsWith("visit|")) {
 					KingdomMap.visit(player, s, action.substring(6));
@@ -1429,6 +1430,78 @@ public final class Settlements {
 	}
 
 	/** Removes the player's settlement and every block its builders placed. */
+	/** Name flag of a castle being removed: its land is returning to nature, then it is gone (user, 2026-12-14). */
+	static final String REMOVING = "removing";
+
+	/**
+	 * "Remove castle" from the architect's Maintenance (behind a warning): its people, animals and every block the
+	 * builders placed go at once; the land then goes back to its old heights as natural ground, section by section,
+	 * and when that is done the castle is forgotten. The last castle also takes the kingdom's items. Roads to other
+	 * places stay (they may lead between other castles and villages).
+	 */
+	private static void startRemoval(ServerPlayer player, Settlement s) {
+		MinecraftServer server = player.level().getServer();
+		if (!s.job().isEmpty() || s.names().containsKey(REMOVING)) {
+			player.sendOverlayMessage(Component.translatable("kingdomquest.maintenance.busy"));
+			return;
+		}
+		beginRemoval(server, s);
+		boolean last = all(server).stream().noneMatch(o -> o.owner().equals(player.getUUID()) && !o.names().containsKey(REMOVING));
+		if (last) {
+			Kit.takeAll(player);
+		}
+		People.say(player, "Architect", "It is done, my lord. The land of " + s.name() + " goes back to nature.");
+	}
+
+	/** The castle's people and blocks go now; its land is set to go back to nature (see {@link #removalTick}). */
+	static Settlement beginRemoval(MinecraftServer server, Settlement s) {
+		ServerLevel level = server.overworld();
+		People.removeAll(level, s);
+		Settlement next = s.withName(REMOVING, "1").withJob("", "", 0);
+		for (Map.Entry<String, List<Long>> e : s.built().entrySet()) {
+			for (long pos : e.getValue()) {
+				if (level.isLoaded(BlockPos.of(pos))) {
+					level.setBlock(BlockPos.of(pos), Blocks.AIR.defaultBlockState(), NO_DROPS);
+				}
+			}
+			next = next.withBuilt(e.getKey(), List.of());
+		}
+		for (String key : s.levels().keySet()) {
+			next = next.withLevel(key, 0);
+		}
+		level.setBlock(s.heart(), Blocks.AIR.defaultBlockState(), NO_DROPS);
+		REPAIRS.remove(s.id());
+		REPAIR_AT.remove(s.id());
+		forgetPlans(s.id());
+		Grade g = Grade.of(server, s);
+		if (g != null) {
+			g.returnToNature(level);
+			g.save(server, s.id());
+		}
+		putState(server, next);
+		return next;
+	}
+
+	/** A castle being removed: only its land is worked; once it is natural again, the castle is forgotten. */
+	static boolean removalTick(MinecraftServer server, Settlement s) {
+		if (!s.names().containsKey(REMOVING)) {
+			return false;
+		}
+		Grade.work(server, s);
+		Grade g = Grade.of(server, s);
+		if (g == null || g.complete()) {
+			List<Settlement> rest = new ArrayList<>(all(server));
+			rest.removeIf(o -> o.id().equals(s.id()));
+			server.overworld().setAttached(DATA, List.copyOf(rest));
+			Grade.forget(server, s.id());
+			ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
+			if (owner != null) {
+				owner.sendOverlayMessage(Component.translatable("kingdomquest.remove.done", s.name()));
+			}
+		}
+		return true;
+	}
+
 	public static boolean testReset(ServerPlayer player) {
 		MinecraftServer server = player.level().getServer();
 		Settlement s = nearestOwned(player);
@@ -2805,6 +2878,9 @@ public final class Settlements {
 		boolean people = server.getTickCount() % 200 == 0;
 		KingdomAdvancements.tick(server, new ArrayList<>(all(server)));
 		for (Settlement s : all(server)) {
+			if (removalTick(server, s)) {
+				continue;
+			}
 			if (people && s.level(Progression.DOCK) > 0 && s.level("dock_set") == 0 && s.job().isEmpty() && server.overworld().isLoaded(s.heart())) {
 				removeStrayDock(server, s);
 				continue; // the settlement changed: the rest runs on the next tick with the new state

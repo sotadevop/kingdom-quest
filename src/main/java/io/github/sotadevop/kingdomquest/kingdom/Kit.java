@@ -102,6 +102,14 @@ public final class Kit {
 		return n;
 	}
 
+	/** Takes every kingdom item from him (his last castle was removed); his own maps and horns stay. */
+	static void takeAll(ServerPlayer player) {
+		for (Entry e : ALL) {
+			take(player.getInventory(), e);
+			take(player.getEnderChestInventory(), e);
+		}
+	}
+
 	private static void take(Container c, Entry e) {
 		for (int i = 0; i < c.getContainerSize(); i++) {
 			if (!c.getItem(i).isEmpty() && e.is().test(c.getItem(i))) {

@@ -226,6 +226,35 @@ final class Grade {
 		};
 	}
 
+	/**
+	 * "Remove castle" (user, 2026-12-14: natural land at its old heights): every column the plan shaped goes back to
+	 * the land's own height (the one read before the work, else the world generator's), as a natural slope with the
+	 * land's layers, and is planted again like the land around it. The work then runs section by section as usual.
+	 */
+	void returnToNature(ServerLevel level) {
+		ChunkGenerator gen = level.getChunkSource().getGenerator();
+		RandomState random = level.getChunkSource().randomState();
+		Map<Long, int[]> cache = new HashMap<>();
+		for (int i = 0; i < this.w; i++) {
+			for (int k = 0; k < this.d; k++) {
+				int c = i * this.d + k;
+				if (this.kind[c] == UNTOUCHED) {
+					continue;
+				}
+				int nat = this.orig != null ? natOf(this, c) : interpolated(gen, random, level, this.x0 + i, this.z0 + k, cache)[0];
+				this.top[c] = (short) nat;
+				this.kind[c] = SLOPE;
+			}
+		}
+		this.all = true;
+		this.shaped.clear();
+		this.planted.clear();
+		this.fresh.clear();
+		java.util.Arrays.fill(this.sig, 0);
+		this.done = false;
+		this.dirty = true;
+	}
+
 	/** True when the column lies on the plateau inside the walls (or its flat band outside them). */
 	boolean onPlateau(int x, int z) {
 		int i = index(x, z);
@@ -447,6 +476,16 @@ final class Grade {
 			}
 		}
 		GRADES.clear();
+	}
+
+	/** A removed castle's plan goes, from memory and from the world folder. */
+	static void forget(MinecraftServer server, UUID id) {
+		GRADES.remove(id);
+		try {
+			java.nio.file.Files.deleteIfExists(file(server, id));
+		} catch (java.io.IOException e) {
+			io.github.sotadevop.kingdomquest.KingdomQuest.LOG.warn("KingdomQuest: could not delete the site plan of {}", id, e);
+		}
 	}
 
 	private static Path file(MinecraftServer server, UUID id) {
@@ -1224,10 +1263,11 @@ final class Grade {
 				return;
 			}
 		}
-		if (server.getTickCount() % 20 == 0) {
+		boolean leaving = s.names().containsKey(Settlements.REMOVING);
+		if (server.getTickCount() % 20 == 0 && !leaving) {
 			g.stage(s); // the yard grows with the tiers
 		}
-		if (server.getTickCount() % 200 == 37) {
+		if (server.getTickCount() % 200 == 37 && !leaving) {
 			Greenery.grow(server, s, 6); // the town's trees and flowers where the land is done
 		}
 		ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
@@ -1281,7 +1321,8 @@ final class Grade {
 		}
 		if (owner != null && server.getTickCount() % 40 == 0 && s.job().isEmpty()
 				&& owner.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(s.heart())) < 200 * 200) {
-			owner.sendOverlayMessage(net.minecraft.network.chat.Component.translatable("kingdomquest.site.shaping", s.name(), g.progress()));
+			owner.sendOverlayMessage(net.minecraft.network.chat.Component.translatable(leaving ? "kingdomquest.remove.progress" : "kingdomquest.site.shaping",
+					s.name(), g.progress()));
 		}
 	}
 

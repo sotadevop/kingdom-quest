@@ -51,6 +51,9 @@ public class MaintenanceScreen extends RowsScreen {
 						this.info.changed() > 0 ? null : Component.translatable("kingdomquest.maintenance.no_changes")),
 				// the kingdom's items made new (user, 2026-12-14: with the other upkeep, not at the steward)
 				new Row(Component.translatable("kingdomquest.kit.replace"), () -> send("replace_items"), true,
-						Component.translatable("kingdomquest.kit.replace_hint")));
+						Component.translatable("kingdomquest.kit.replace_hint")),
+				// the castle gone and its land natural again (user, 2026-12-14)
+				new Row(Ui.red(Component.translatable("kingdomquest.menu.remove")), () -> confirm("kingdomquest.confirm.remove", "remove_castle", this.info.name()),
+						idle, idle ? Component.translatable("kingdomquest.maintenance.remove_hint") : Component.translatable("kingdomquest.maintenance.busy")));
 	}
 }
