@@ -121,6 +121,21 @@ public final class KingdomMap {
 		if (spot[0] == null) {
 			streetSide(level, s, b, roads, spot);
 		}
+		if (spot[0] == null && Progression.GATE.equals(track)) {
+			// the gatehouse: inside the walls on the main street, looking out through the gate (field test 2026-12-14)
+			int[] w = io.github.sotadevop.kingdomquest.building.Layout.wall(Settlements.round(s)); // x0, x1, z0, z1
+			net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[s.rotation()];
+			for (int d : new int[] {6, 8, 10, 4, 12}) {
+				BlockPos at = stand(level, s.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r,
+						io.github.sotadevop.kingdomquest.building.Layout.HX, 0, w[3] - d)).atY(s.heart().getY()));
+				if (at != null) {
+					spot[0] = at;
+					spot[1] = s.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, io.github.sotadevop.kingdomquest.building.Layout.HX, 0, w[3]))
+							.atY(at.getY() + 1);
+					break;
+				}
+			}
+		}
 		if (spot[0] == null) {
 			return null;
 		}

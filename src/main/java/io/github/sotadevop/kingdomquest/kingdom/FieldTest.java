@@ -456,8 +456,11 @@ public final class FieldTest {
 				agg[0]++;
 				agg[1] += Math.abs(now - before);
 				agg[2] += Math.abs(now - before) <= 2 ? 1 : 0;
-				if (Math.abs(now - before) > 4 && worst.size() < 6) {
-					worst.add((base.x0() + i) + "," + (base.z0() + k) + " " + kind + " " + before + "->" + now);
+				if (Math.abs(now - before) > 4 && worst.stream().filter(w -> w.contains(" " + kind + " ")).count() < 3) {
+					int x = base.x0() + i, z = base.z0() + k;
+					worst.add(x + "," + z + " " + kind + " " + before + "->" + now + " (plan " + (g == null ? "-" : g.topAt(x, z)) + ", top block "
+							+ net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(new BlockPos(x,
+									level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z)).getBlock()).getPath() + ")");
 				}
 				if (Math.abs(now - before) <= 2) {
 					near++;
