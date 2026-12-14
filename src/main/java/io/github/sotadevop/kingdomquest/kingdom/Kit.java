@@ -25,9 +25,26 @@ public final class Kit {
 	/** The kingdom map: from the first founding. */
 	public static final Entry MAP = new Entry("item.kingdomquest.kingdom_map", owned -> !owned.isEmpty(),
 			() -> new ItemStack(KingdomMap.ITEM), st -> st.is(KingdomMap.ITEM));
-	/** The goat horn that calls the guild's fighters: from Guild 1. */
+	/**
+	 * The goat horn that calls the guild's fighters: from Guild 1. Marked as the kingdom's (user, 2026-12-14: a goat
+	 * horn of his own is never taken when the kingdom's items are renewed).
+	 */
 	public static final Entry HORN = new Entry("item.minecraft.goat_horn",
-			owned -> owned.stream().anyMatch(s -> s.level(Progression.GUILD) >= 1), () -> new ItemStack(Items.GOAT_HORN), st -> st.is(Items.GOAT_HORN));
+			owned -> owned.stream().anyMatch(s -> s.level(Progression.GUILD) >= 1), () -> marked(new ItemStack(Items.GOAT_HORN), "horn"),
+			st -> st.is(Items.GOAT_HORN) && isMarked(st, "horn"));
+	private static final String MARK = "kingdomquest_kit";
+
+	private static ItemStack marked(ItemStack st, String what) {
+		net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+		tag.putString(MARK, what);
+		st.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.of(tag));
+		return st;
+	}
+
+	private static boolean isMarked(ItemStack st, String what) {
+		net.minecraft.world.item.component.CustomData d = st.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+		return d != null && what.equals(d.copyTag().getStringOr(MARK, ""));
+	}
 
 	public static final List<Entry> ALL = List.of(MAP, HORN);
 
@@ -62,9 +79,17 @@ public final class Kit {
 		return true;
 	}
 
-	/** The steward's "Replace lost items": every item he has earned and doesn't carry. Returns how many came. */
+	/**
+	 * "Get castle items" (user, 2026-12-14): the kingdom's own items he carries (inventory and ender chest) are taken
+	 * and new ones given, one of each he has earned. Only the kingdom's: a goat horn or map of his own stays. Returns
+	 * how many came.
+	 */
 	static int replace(MinecraftServer server, ServerPlayer player) {
 		List<Settlement> owned = Settlements.all(server).stream().filter(s -> s.owner().equals(player.getUUID())).toList();
+		for (Entry e : ALL) {
+			take(player.getInventory(), e);
+			take(player.getEnderChestInventory(), e);
+		}
 		int n = 0;
 		for (Entry e : ALL) {
 			if (e.earned().test(owned) && grant(player, e)) {
@@ -75,5 +100,37 @@ public final class Kit {
 			player.sendOverlayMessage(Component.translatable("kingdomquest.kit.none_missing"));
 		}
 		return n;
+	}
+
+	private static void take(Container c, Entry e) {
+		for (int i = 0; i < c.getContainerSize(); i++) {
+			if (!c.getItem(i).isEmpty() && e.is().test(c.getItem(i))) {
+				c.setItem(i, ItemStack.EMPTY);
+			}
+		}
+	}
+
+	/**
+	 * Every 5 seconds: an item he has earned and was never given comes now, however it was earned (user, 2026-12-14:
+	 * the horn didn't come when the kingdom was maxed by command). Remembered per item on his kingdoms, so a lost one
+	 * only comes back through "Get castle items".
+	 */
+	static void tick(MinecraftServer server) {
+		if (server.getTickCount() % 100 != 0) {
+			return;
+		}
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			List<Settlement> owned = Settlements.all(server).stream().filter(s -> s.owner().equals(player.getUUID())).toList();
+			if (owned.isEmpty()) {
+				continue;
+			}
+			for (Entry e : ALL) {
+				String flag = "kit|" + e.key();
+				if (e.earned().test(owned) && owned.stream().noneMatch(s -> s.names().containsKey(flag))) {
+					grant(player, e);
+					Settlements.putState(server, owned.get(0).withName(flag, "1"));
+				}
+			}
+		}
 	}
 }

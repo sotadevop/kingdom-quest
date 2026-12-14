@@ -136,6 +136,7 @@ public final class Settlements {
 		Realm.registerMapTable();
 		Animals.register();
 		Pets.register();
+		ServerTickEvents.END_SERVER_TICK.register(Kit::tick);
 		Tournament.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) ->
 				!(level instanceof ServerLevel server) || !(player instanceof ServerPlayer sp) || allowBreak(server, sp, pos));
@@ -1213,7 +1214,7 @@ public final class Settlements {
 		put(server, after);
 		recolorPeople(level, after);
 		player.sendOverlayMessage(Component.translatable("kingdomquest.recolored", s.name()));
-		sendInfo(player, after);
+		sendInfo(player, after, true); // the colour is the steward's: his window comes back, not the architect's (user, 2026-12-14)
 	}
 
 	/**

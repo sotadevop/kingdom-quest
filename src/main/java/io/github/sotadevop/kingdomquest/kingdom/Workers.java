@@ -122,7 +122,8 @@ final class Workers {
 		int region = io.github.sotadevop.kingdomquest.npc.Folk.region(s.style());
 		int outfit = io.github.sotadevop.kingdomquest.npc.Folk.outfit(job);
 		boolean female = io.github.sotadevop.kingdomquest.npc.Folk.female(outfit);
-		npc.setSkin(io.github.sotadevop.kingdomquest.npc.Folk.skin(region, outfit, seed >>> 3));
+		// the steward never looks like the architect: they share the scholars' faces, two each (see People.spawn)
+		npc.setSkin(io.github.sotadevop.kingdomquest.npc.Folk.skin(region, outfit, job.equals("Steward") ? 2 + Math.floorMod(seed >>> 3, 2) : seed >>> 3));
 		String own = s.names().get("npcname|" + tag); // a name the lord gave him
 		String name = own != null ? own : io.github.sotadevop.kingdomquest.npc.Folk.name(region, female, seed >>> 7, used);
 		used.add(name);
@@ -284,6 +285,13 @@ final class Workers {
 			if (npc.getCustomName() == null || io.github.sotadevop.kingdomquest.npc.Folk.roleOf(npc.getCustomName().getString()) == null
 					|| !io.github.sotadevop.kingdomquest.npc.Folk.generated(KingdomNpc.skinBase(npc.skin()))) {
 				dress(npc, s, tag, spec.name(), People.namesInUse(level, s)); // workers from before regional people
+			}
+			if (spec.name().equals("Steward")) {
+				int base = KingdomNpc.skinBase(npc.skin());
+				if (io.github.sotadevop.kingdomquest.npc.Folk.generated(base) && base % io.github.sotadevop.kingdomquest.npc.Folk.VARIANTS < 2
+						&& !s.names().containsKey("npcskin|" + tag)) {
+					npc.setSkin(npc.skin() + 2); // a steward from before: off the architect's faces
+				}
 			}
 			keep(level, npc, spot);
 		}

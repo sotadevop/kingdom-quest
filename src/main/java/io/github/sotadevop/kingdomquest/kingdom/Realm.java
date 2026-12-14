@@ -358,8 +358,15 @@ final class Realm {
 		MinecraftServer server = player.level().getServer();
 		String[] a = action.split("\\|", 4);
 		switch (a[0]) {
-			case "realm_travel" -> travel(player, a.length > 1 ? a[1] : "");
-			case "realm_visit" -> KingdomMap.visit(player, here, a.length > 1 ? a[1] : "");
+			// a teleport closes the window: it is not sent again afterwards (user, 2026-12-14: the map stayed open)
+			case "realm_travel" -> {
+				travel(player, a.length > 1 ? a[1] : "");
+				return;
+			}
+			case "realm_visit" -> {
+				KingdomMap.visit(player, here, a.length > 1 ? a[1] : "");
+				return;
+			}
 			case "realm_goto" -> {
 				// to one of his people or animals (user, 2026-11-26): beside them, where one can stand
 				Entity e = a.length > 1 ? server.overworld().getEntity(UUID.fromString(a[1])) : null;
@@ -432,6 +439,10 @@ final class Realm {
 				if (e instanceof KingdomNpc npc && player.getUUID().equals(here.owner()) && (!own || server.isSingleplayer())
 						&& (player.getUUID().equals(npc.lord()) || People.role(npc).contains(here.id().toString()))) {
 					npc.setSkin(skin);
+					if (!People.role(npc).isEmpty()) {
+						// his own choice: the faces kept apart for the steward and the architect leave it alone
+						Settlements.putState(server, here.withName("npcskin|" + People.role(npc), "1"));
+					}
 				}
 			}
 			case "realm_pet" -> {
