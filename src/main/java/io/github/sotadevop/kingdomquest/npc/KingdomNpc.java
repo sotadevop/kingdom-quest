@@ -92,6 +92,12 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 	public void setPost(net.minecraft.core.BlockPos pos) {
 		this.post = pos.asLong();
 	}
+
+	/** No post any more: a guild fighter leaves his training spot when the horn calls him. */
+	public void clearPost() {
+		this.post = 0;
+		this.away = 0;
+	}
 	private int tier;
 	private int spellCooldown;
 
@@ -573,7 +579,8 @@ public class KingdomNpc extends PathfinderMob implements RangedAttackMob {
 		@Override
 		public boolean canUse() {
 			Player p = lord();
-			boolean called = !this.npc.role().equals("guard") || this.npc.rallied;
+			// guards only when the horn called them; the guild's fighters unless they are home at their hall training
+			boolean called = this.npc.role().equals("guard") ? this.npc.rallied : this.npc.post == 0;
 			return called && p != null && this.npc.getTarget() == null && p.distanceToSqr(this.npc) > 6 * 6;
 		}
 

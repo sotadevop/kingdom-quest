@@ -39,6 +39,120 @@ final class Guild {
 			}
 			return InteractionResult.PASS; // the horn still sounds
 		});
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(Guild::train);
+	}
+
+	// ---- the guild hall: where the fighters live and train (user, 2026-12-14) ----
+
+	/** Per guild hall (settlement, level): the block each fighter trains at, sword / archer / mage; null where none. */
+	private static final java.util.Map<String, net.minecraft.core.BlockPos[]> FOCUS = new java.util.HashMap<>();
+
+	/** The guild hall nearest the lord (user, 2026-12-14: "nearest hall to you"), or null when no castle has one. */
+	static Settlement nearestHall(ServerPlayer player) {
+		Settlement best = null;
+		for (Settlement s : Settlements.all(player.level().getServer())) {
+			if (s.owner().equals(player.getUUID()) && s.level(Progression.GUILD) >= 1
+					&& (best == null || player.distanceToSqr(Vec3.atCenterOf(s.heart())) < player.distanceToSqr(Vec3.atCenterOf(best.heart())))) {
+				best = s;
+			}
+		}
+		return best;
+	}
+
+	/** The training blocks of a hall: the straw dummy's head, a target of the range, the brewing stand. */
+	private static net.minecraft.core.BlockPos[] focus(Settlement s) {
+		Progression.Step step = Progression.current(s, Progression.GUILD);
+		if (step == null) {
+			return new net.minecraft.core.BlockPos[3];
+		}
+		String job = Settlements.template(s, step.building());
+		return FOCUS.computeIfAbsent(s.id() + "|" + job + "|" + s.heart().asLong() + "|" + s.rotation(), k -> {
+			net.minecraft.core.BlockPos[] out = new net.minecraft.core.BlockPos[3];
+			long sx = 0, sz = 0;
+			int n = 0;
+			for (io.github.sotadevop.kingdomquest.building.Template.Placement p : Settlements.placements(s, job)) {
+				net.minecraft.core.BlockPos at = s.heart().offset(p.offset());
+				if (!p.state().isAir()) {
+					sx += at.getX();
+					sz += at.getZ();
+					n++;
+				}
+				if (out[0] == null && p.state().is(net.minecraft.world.level.block.Blocks.CARVED_PUMPKIN)) {
+					out[0] = at;
+				} else if (out[1] == null && p.state().is(net.minecraft.world.level.block.Blocks.TARGET)) {
+					out[1] = at;
+				} else if (out[2] == null && p.state().is(net.minecraft.world.level.block.Blocks.BREWING_STAND)) {
+					out[2] = at;
+				}
+			}
+			// the hall's middle stands in for what a level hasn't got yet (no range before level 2, no tower before 3)
+			net.minecraft.core.BlockPos mid = n == 0 ? s.heart() : new net.minecraft.core.BlockPos((int) (sx / n), s.heart().getY(), (int) (sz / n));
+			for (int i = 0; i < 3; i++) {
+				if (out[i] == null) {
+					out[i] = mid;
+				}
+			}
+			return out;
+		});
+	}
+
+	/** Where a fighter stands to train: by the dummy, a few steps back from the targets, at the brewing stand. */
+	private static net.minecraft.core.BlockPos trainingSpot(ServerLevel level, Settlement s, int role) {
+		net.minecraft.core.BlockPos f = focus(s)[role];
+		if (role == 1) {
+			net.minecraft.core.BlockPos mid = focus(s)[2];
+			double dx = mid.getX() - f.getX(), dz = mid.getZ() - f.getZ();
+			double len = Math.max(1, Math.sqrt(dx * dx + dz * dz));
+			f = f.offset((int) Math.round(dx / len * 6), 0, (int) Math.round(dz / len * 6));
+		}
+		level.getChunk(f.getX() >> 4, f.getZ() >> 4);
+		net.minecraft.core.BlockPos stand = Workers.floorNear(level, f);
+		return stand != null ? stand : f.above();
+	}
+
+	/** One fighter goes home to the hall nearest the lord, takes up his training spot and stays there till called. */
+	private static void sendHome(ServerPlayer player, KingdomNpc npc) {
+		ServerLevel from = (ServerLevel) npc.level();
+		from.sendParticles(ParticleTypes.POOF, npc.getX(), npc.getY() + 1, npc.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
+		Settlement hall = nearestHall(player);
+		int role = List.of(ROLES).indexOf(npc.role());
+		ServerLevel home = player.level().getServer().overworld();
+		if (hall == null || role < 0 || from != home) {
+			npc.discard(); // no hall (or another world): the horn calls a new one
+			return;
+		}
+		net.minecraft.core.BlockPos spot = trainingSpot(home, hall, role);
+		npc.setTarget(null);
+		npc.getNavigation().stop();
+		npc.setPost(spot);
+		npc.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
+	}
+
+	/** Every two seconds the fighters at home face their training blocks; sword and staff swing now and then. */
+	private static void train(net.minecraft.server.MinecraftServer server) {
+		if (server.getTickCount() % 40 != 7) {
+			return;
+		}
+		ServerLevel level = server.overworld();
+		for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && isAlly(e) && e.post() != 0 && e.getTarget() == null)) {
+			net.minecraft.core.BlockPos post = net.minecraft.core.BlockPos.of(npc.post());
+			if (npc.distanceToSqr(Vec3.atBottomCenterOf(post)) > 3 * 3) {
+				continue; // still walking back
+			}
+			int role = List.of(ROLES).indexOf(npc.role());
+			net.minecraft.core.BlockPos f = null;
+			for (Settlement s : Settlements.all(server)) {
+				if (s.owner().equals(npc.lord()) && s.level(Progression.GUILD) >= 1 && s.heart().distSqr(post) < 120 * 120) {
+					f = focus(s)[role];
+				}
+			}
+			if (f != null) {
+				npc.getLookControl().setLookAt(f.getX() + 0.5, f.getY() + 0.5, f.getZ() + 0.5);
+				if (role != 1 && npc.getRandom().nextInt(2) == 0) {
+					npc.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+				}
+			}
+		}
 	}
 
 	static boolean isAlly(KingdomNpc npc) {
@@ -46,23 +160,32 @@ final class Guild {
 		return r.equals("sword") || r.equals("archer") || r.equals("mage");
 	}
 
-	/** Talking to one of his allies sends the guild home (they come again at the next blow of the horn). */
+	/**
+	 * Talking to one of his allies: sneaking sends the guild home to the nearest guild hall (user, 2026-12-14), they
+	 * come again at the next blow of the horn; without sneaking he only answers.
+	 */
 	static void talk(ServerPlayer player, KingdomNpc npc) {
 		String who = NAMES[List.of(ROLES).indexOf(npc.role())];
 		if (!player.getUUID().equals(npc.lord())) {
 			People.say(player, who, "I only serve my own lord.");
 			return;
 		}
+		if (!player.isShiftKeyDown()) {
+			People.say(player, who, npc.post() != 0 ? "Training hard, my lord. Blow the horn and we come."
+					: "At your side, my lord. Sneak and talk to us to send us back to the guild hall.");
+			return;
+		}
 		dismiss(player);
-		People.say(player, who, "As you wish, my lord. Blow the horn when you need us again.");
+		Settlement hall = nearestHall(player);
+		People.say(player, who, hall == null ? "As you wish, my lord. Blow the horn when you need us again."
+				: "Back to the guild hall of " + hall.name() + ", my lord. Blow the horn when you need us.");
 	}
 
-	/** The lord's allies leave (the guild hall keeps them until the horn calls them again). */
+	/** The lord's allies go home to the guild hall nearest him and train there until the horn calls them again. */
 	static void dismiss(ServerPlayer player) {
 		for (ServerLevel level : player.level().getServer().getAllLevels()) {
-			for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && isAlly(e))) {
-				level.sendParticles(net.minecraft.core.particles.ParticleTypes.POOF, npc.getX(), npc.getY() + 1, npc.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
-				npc.discard();
+			for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && isAlly(e) && e.post() == 0)) {
+				sendHome(player, npc);
 			}
 		}
 	}
@@ -160,6 +283,7 @@ final class Guild {
 				ally.snapTo(ox, player.getY(), oz, player.getYRot(), 0);
 				here.addFreshEntity(ally);
 			} else {
+				ally.clearPost(); // from the training ground to his lord
 				ally.teleportTo(ox, player.getY(), oz);
 				ally.setTier(unlocked(player) >= 4 + i ? 1 : 0);
 			}
@@ -175,12 +299,12 @@ final class Guild {
 		}
 	}
 
-	/** One ally goes back to the guild hall (he comes again when called). */
+	/** One ally goes back to the guild hall nearest the lord (he comes again when called). */
 	static void dismiss(ServerPlayer player, String role) {
 		for (ServerLevel level : player.level().getServer().getAllLevels()) {
-			for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && e.role().equals(role))) {
-				level.sendParticles(ParticleTypes.POOF, npc.getX(), npc.getY() + 1, npc.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
-				npc.discard();
+			for (KingdomNpc npc : level.getEntities(KingdomNpc.TYPE, e -> e.isAlive() && player.getUUID().equals(e.lord()) && e.role().equals(role)
+					&& e.post() == 0)) {
+				sendHome(player, npc);
 			}
 		}
 	}
