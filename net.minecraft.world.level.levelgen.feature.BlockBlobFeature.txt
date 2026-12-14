@@ -1,0 +1,12 @@
+Compiled from "BlockBlobFeature.java"
+public final class net.minecraft.world.level.levelgen.feature.BlockBlobFeature extends java.lang.Record implements net.minecraft.world.level.levelgen.feature.Feature {
+  public static final com.mojang.serialization.MapCodec<net.minecraft.world.level.levelgen.feature.BlockBlobFeature> CODEC;
+  public net.minecraft.world.level.levelgen.feature.BlockBlobFeature(net.minecraft.world.level.block.state.BlockState, net.minecraft.world.level.levelgen.blockpredicates.BlockPredicate);
+  public com.mojang.serialization.MapCodec<net.minecraft.world.level.levelgen.feature.BlockBlobFeature> codec();
+  public boolean place(net.minecraft.world.level.WorldGenLevel, net.minecraft.world.level.chunk.ChunkGenerator, net.minecraft.util.RandomSource, net.minecraft.core.BlockPos);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public net.minecraft.world.level.block.state.BlockState state();
+  public net.minecraft.world.level.levelgen.blockpredicates.BlockPredicate canPlaceOn();
+}

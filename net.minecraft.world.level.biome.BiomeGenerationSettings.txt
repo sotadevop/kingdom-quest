@@ -1,0 +1,9 @@
+Compiled from "BiomeGenerationSettings.java"
+public class net.minecraft.world.level.biome.BiomeGenerationSettings {
+  public static final net.minecraft.world.level.biome.BiomeGenerationSettings EMPTY;
+  public static final com.mojang.serialization.MapCodec<net.minecraft.world.level.biome.BiomeGenerationSettings> CODEC;
+  public java.lang.Iterable<net.minecraft.core.Holder<net.minecraft.world.level.levelgen.carver.WorldCarver>> getCarvers();
+  public java.util.List<net.minecraft.world.level.levelgen.feature.Feature> getBoneMealFeatures();
+  public java.util.List<net.minecraft.core.HolderSet<net.minecraft.world.level.levelgen.placement.PlacedFeature>> features();
+  public boolean hasFeature(net.minecraft.world.level.levelgen.placement.PlacedFeature);
+}

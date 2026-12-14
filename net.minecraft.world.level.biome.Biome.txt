@@ -1,0 +1,25 @@
+Compiled from "Biome.java"
+public final class net.minecraft.world.level.biome.Biome {
+  public static final com.mojang.serialization.Codec<net.minecraft.world.level.biome.Biome> DIRECT_CODEC;
+  public static final com.mojang.serialization.Codec<net.minecraft.world.level.biome.Biome> NETWORK_CODEC;
+  public static final com.mojang.serialization.Codec<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> CODEC;
+  public static final com.mojang.serialization.Codec<net.minecraft.core.HolderSet<net.minecraft.world.level.biome.Biome>> LIST_CODEC;
+  public static final net.minecraft.world.level.levelgen.synth.Noise FROZEN_TEMPERATURE_NOISE;
+  public static final net.minecraft.world.level.levelgen.synth.Noise BIOME_INFO_NOISE;
+  public boolean hasPrecipitation();
+  public net.minecraft.world.level.biome.Biome$Precipitation getPrecipitationAt(net.minecraft.core.BlockPos, int);
+  public boolean shouldFreeze(net.minecraft.world.level.LevelReader, net.minecraft.core.BlockPos);
+  public boolean shouldFreeze(net.minecraft.world.level.LevelReader, net.minecraft.core.BlockPos, boolean);
+  public boolean coldEnoughToSnow(net.minecraft.core.BlockPos, int);
+  public boolean warmEnoughToRain(net.minecraft.core.BlockPos, int);
+  public boolean shouldMeltFrozenOceanIcebergSlightly(net.minecraft.core.BlockPos, int);
+  public boolean shouldSnow(net.minecraft.world.level.LevelReader, net.minecraft.core.BlockPos);
+  public net.minecraft.world.level.biome.BiomeGenerationSettings getGenerationSettings();
+  public int getGrassColor(double, double);
+  public int getFoliageColor();
+  public int getDryFoliageColor();
+  public float getBaseTemperature();
+  public net.minecraft.world.attribute.EnvironmentAttributeMap getAttributes();
+  public net.minecraft.world.level.biome.BiomeSpecialEffects getSpecialEffects();
+  public int getWaterColor();
+}

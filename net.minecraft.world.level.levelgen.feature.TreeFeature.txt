@@ -1,0 +1,24 @@
+Compiled from "TreeFeature.java"
+public final class net.minecraft.world.level.levelgen.feature.TreeFeature extends java.lang.Record implements net.minecraft.world.level.levelgen.feature.Feature {
+  public static final com.mojang.serialization.MapCodec<net.minecraft.world.level.levelgen.feature.TreeFeature> CODEC;
+  public net.minecraft.world.level.levelgen.feature.TreeFeature(net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider>, net.minecraft.world.level.levelgen.feature.trunkplacers.TrunkPlacer, net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider>, net.minecraft.world.level.levelgen.feature.foliageplacers.FoliagePlacer, java.util.Optional<net.minecraft.world.level.levelgen.feature.rootplacers.RootPlacer>, net.minecraft.world.level.levelgen.feature.featuresize.FeatureSize, java.util.List<net.minecraft.world.level.levelgen.feature.treedecorators.TreeDecorator>, boolean, net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider>);
+  public com.mojang.serialization.MapCodec<net.minecraft.world.level.levelgen.feature.TreeFeature> codec();
+  public static boolean isVine(net.minecraft.world.level.LevelSimulatedReader, net.minecraft.core.BlockPos);
+  public static boolean isAirOrLeaves(net.minecraft.world.level.LevelSimulatedReader, net.minecraft.core.BlockPos);
+  public static boolean validTreePos(net.minecraft.world.level.LevelSimulatedReader, net.minecraft.core.BlockPos);
+  public void setBlock(net.minecraft.world.level.LevelWriter, net.minecraft.core.BlockPos, net.minecraft.world.level.block.state.BlockState);
+  public boolean place(net.minecraft.world.level.WorldGenLevel, net.minecraft.world.level.chunk.ChunkGenerator, net.minecraft.util.RandomSource, net.minecraft.core.BlockPos);
+  public static java.util.List<net.minecraft.core.BlockPos> getLowestTrunkOrRootOfTree(net.minecraft.world.level.levelgen.feature.treedecorators.TreeDecorator$Context);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider> trunkProvider();
+  public net.minecraft.world.level.levelgen.feature.trunkplacers.TrunkPlacer trunkPlacer();
+  public net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider> foliageProvider();
+  public net.minecraft.world.level.levelgen.feature.foliageplacers.FoliagePlacer foliagePlacer();
+  public java.util.Optional<net.minecraft.world.level.levelgen.feature.rootplacers.RootPlacer> rootPlacer();
+  public net.minecraft.world.level.levelgen.feature.featuresize.FeatureSize minimumSize();
+  public java.util.List<net.minecraft.world.level.levelgen.feature.treedecorators.TreeDecorator> decorators();
+  public boolean ignoreVines();
+  public net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider> belowTrunkProvider();
+}

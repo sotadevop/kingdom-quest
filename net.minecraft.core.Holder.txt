@@ -1,0 +1,21 @@
+Compiled from "Holder.java"
+public interface net.minecraft.core.Holder<T> {
+  public abstract T value();
+  public abstract boolean isBound();
+  public abstract boolean areComponentsBound();
+  public abstract boolean is(net.minecraft.resources.Identifier);
+  public abstract boolean is(net.minecraft.resources.ResourceKey<T>);
+  public abstract boolean is(java.util.function.Predicate<net.minecraft.resources.ResourceKey<T>>);
+  public abstract boolean is(net.minecraft.tags.TagKey<T>);
+  public abstract boolean is(net.minecraft.core.Holder<T>);
+  public abstract java.util.stream.Stream<net.minecraft.tags.TagKey<T>> tags();
+  public abstract net.minecraft.core.component.DataComponentMap components();
+  public abstract com.mojang.datafixers.util.Either<net.minecraft.resources.ResourceKey<T>, T> unwrap();
+  public abstract java.util.Optional<net.minecraft.resources.ResourceKey<T>> unwrapKey();
+  public abstract net.minecraft.core.Holder$Kind kind();
+  public abstract boolean canSerializeIn(net.minecraft.core.HolderOwner<T>);
+  public default java.util.Optional<java.lang.String> getRegisteredNameIfPresent();
+  public default java.lang.String getRegisteredName();
+  public static <T> net.minecraft.core.Holder<T> direct(T);
+  public static <T> net.minecraft.core.Holder<T> direct(T, net.minecraft.core.component.DataComponentMap);
+}

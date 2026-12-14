@@ -1,0 +1,15 @@
+Compiled from "PlacedFeature.java"
+public final class net.minecraft.world.level.levelgen.placement.PlacedFeature extends java.lang.Record {
+  public static final com.mojang.serialization.Codec<net.minecraft.world.level.levelgen.placement.PlacedFeature> DIRECT_CODEC;
+  public static final com.mojang.serialization.Codec<net.minecraft.core.Holder<net.minecraft.world.level.levelgen.placement.PlacedFeature>> CODEC;
+  public static final com.mojang.serialization.Codec<net.minecraft.core.HolderSet<net.minecraft.world.level.levelgen.placement.PlacedFeature>> LIST_CODEC;
+  public static final com.mojang.serialization.Codec<java.util.List<net.minecraft.core.HolderSet<net.minecraft.world.level.levelgen.placement.PlacedFeature>>> LIST_OF_LISTS_CODEC;
+  public net.minecraft.world.level.levelgen.placement.PlacedFeature(net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.Feature>, java.util.List<net.minecraft.world.level.levelgen.placement.PlacementModifier>);
+  public boolean place(net.minecraft.world.level.WorldGenLevel, net.minecraft.world.level.chunk.ChunkGenerator, net.minecraft.util.RandomSource, net.minecraft.core.BlockPos);
+  public java.util.stream.Stream<net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.Feature>> getFeatures();
+  public java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public net.minecraft.core.Holder<net.minecraft.world.level.levelgen.feature.Feature> feature();
+  public java.util.List<net.minecraft.world.level.levelgen.placement.PlacementModifier> placement();
+}
