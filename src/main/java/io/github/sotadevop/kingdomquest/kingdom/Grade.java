@@ -207,6 +207,22 @@ final class Grade {
 		return effKind(c, t) == UNTOUCHED ? Integer.MIN_VALUE : t;
 	}
 
+	/** The kind of land a column is now, by name (field test reports). */
+	String kindName(int x, int z) {
+		int c = index(x, z);
+		if (c < 0) {
+			return "outside";
+		}
+		byte k = effKind(c, effTop(c));
+		return switch (k) {
+			case PLATEAU -> "plateau";
+			case MADE -> "made";
+			case SLOPE -> "slope";
+			case HILL -> "hill";
+			default -> "untouched";
+		};
+	}
+
 	/** True when the column lies on the plateau inside the walls (or its flat band outside them). */
 	boolean onPlateau(int x, int z) {
 		int i = index(x, z);

@@ -990,6 +990,7 @@ public final class Settlements {
 	/** Blocks of all built levels that are missing or wrong in the world (attacks, griefing). Doors etc. count by type. */
 	static List<Template.Placement> damaged(ServerLevel level, Settlement s) {
 		List<Template.Placement> out = new ArrayList<>();
+		List<Template.Placement> hanging = new ArrayList<>(); // missing, and what they hang on is missing too
 		Set<Long> unfixable = new HashSet<>(UNFIXABLE.getOrDefault(s.id(), Set.of()));
 		unfixable.addAll(LordChanges.of(level.getServer(), s).keySet()); // the lord's own changes are not damage
 		for (String track : Progression.ORDER) {
@@ -1011,8 +1012,29 @@ public final class Settlements {
 				if (!mine.contains(pos.asLong()) || Drawbridge.moving(s, pos) || unfixable.contains(pos.asLong())) {
 					continue;
 				}
-				if (missing(level.getBlockState(pos), p.state()) && lasting(level, pos, p.state())) {
-					out.add(new Template.Placement(p.offset(), p.state(), p.segment(), p.anchor()));
+				if (missing(level.getBlockState(pos), p.state())) {
+					if (lasting(level, pos, p.state())) {
+						out.add(new Template.Placement(p.offset(), p.state(), p.segment(), p.anchor()));
+					} else if (attached(p.state())) {
+						hanging.add(new Template.Placement(p.offset(), p.state(), p.segment(), p.anchor()));
+					}
+				}
+			}
+		}
+		// a ladder or torch whose wall was blown away with it holds again once the wall is back (field test 2026-12-14:
+		// the ladder was left out because, looked at before the repair, it had nothing to hang on)
+		if (!hanging.isEmpty()) {
+			Set<Long> coming = new HashSet<>();
+			for (Template.Placement p : out) {
+				coming.add(s.heart().offset(p.offset()).asLong());
+			}
+			for (Template.Placement p : hanging) {
+				BlockPos pos = s.heart().offset(p.offset());
+				for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+					if (coming.contains(pos.relative(d).asLong())) {
+						out.add(p);
+						break;
+					}
 				}
 			}
 		}
@@ -1045,13 +1067,13 @@ public final class Settlements {
 		for (int x = g.x0; x < g.x0 + g.w; x++) {
 			for (int z = g.z0; z < g.z0 + g.d; z++) {
 				int t = g.repairTop(x, z);
+				// a built block at the top (a road laid into the ground) is its plan's to repair; the ground under it is ours
 				if (t == Integer.MIN_VALUE || !level.isLoaded(pos.set(x, t, z)) || !level.getBlockState(pos).isAir()
-						|| allBuilt.contains(pos.asLong()) || unfixable.contains(pos.asLong()) || LordPlot.protects(s, pos)) {
+						|| unfixable.contains(pos.asLong()) || LordPlot.protects(s, pos)) {
 					continue;
 				}
 				int bottom = t;
-				while (bottom > t - CRATER_DEPTH && level.getBlockState(pos.set(x, bottom - 1, z)).isAir()
-						&& !allBuilt.contains(pos.asLong()) && !unfixable.contains(pos.asLong())) {
+				while (bottom > t - CRATER_DEPTH && level.getBlockState(pos.set(x, bottom - 1, z)).isAir() && !unfixable.contains(pos.asLong())) {
 					bottom--;
 				}
 				for (int y = bottom; y <= t; y++) {

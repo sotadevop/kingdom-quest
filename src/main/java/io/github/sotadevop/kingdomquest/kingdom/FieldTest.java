@@ -394,6 +394,39 @@ public final class FieldTest {
 			BlockPos first = s.heart().offset(idle.get(0).offset());
 			REPORT.append(" (first at ").append(first.toShortString()).append(')');
 			problems.add("blast: " + idle.size() + " ground blocks to repair on an undamaged kingdom, first at " + first.toShortString());
+			// what these columns are: the land's kind, what lies at the bottom of the "hole", what stands over it
+			Grade gd = Grade.of(level.getServer(), s);
+			Set<Long> cols = new HashSet<>();
+			Map<String, Integer> kinds = new TreeMap<>();
+			List<String> samples = new ArrayList<>();
+			Set<Long> builtAll = new HashSet<>();
+			s.built().values().forEach(builtAll::addAll);
+			for (Template.Placement p : idle) {
+				BlockPos q = s.heart().offset(p.offset());
+				if (gd == null || !cols.add(BlockPos.asLong(q.getX(), 0, q.getZ()))) {
+					continue;
+				}
+				int t = gd.repairTop(q.getX(), q.getZ());
+				int y = t;
+				while (y > t - 12 && level.getBlockState(new BlockPos(q.getX(), y, q.getZ())).isAir()) {
+					y--;
+				}
+				BlockPos floor = new BlockPos(q.getX(), y, q.getZ());
+				String below = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(floor).getBlock()).getPath()
+						+ (builtAll.contains(floor.asLong()) ? "(built)" : "");
+				int sky = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, q.getX(), q.getZ()) - 1;
+				String over = sky > t ? net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(new BlockPos(q.getX(), sky, q.getZ())).getBlock()).getPath()
+						+ (builtAll.contains(BlockPos.asLong(q.getX(), sky, q.getZ())) ? "(built)" : "") + "+" + (sky - t) : "-";
+				String key = gd.kindName(q.getX(), q.getZ()) + " depth " + Math.min(t - y, 12) + " on " + below + " under " + over;
+				kinds.merge(key, 1, Integer::sum);
+				if (samples.size() < 8) {
+					samples.add(q.getX() + "," + t + "," + q.getZ() + " " + key);
+				}
+			}
+			REPORT.append("\n  ").append(cols.size()).append(" columns by kind:");
+			kinds.entrySet().stream().sorted((x1, x2) -> x2.getValue() - x1.getValue()).limit(12)
+					.forEach(e2 -> REPORT.append("\n  - ").append(e2.getValue()).append(" x ").append(e2.getKey()));
+			REPORT.append("\n  samples: ").append(samples);
 		}
 		REPORT.append(".\n");
 		Set<Long> allBuilt = new HashSet<>();
