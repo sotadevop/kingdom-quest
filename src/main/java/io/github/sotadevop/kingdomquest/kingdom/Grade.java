@@ -204,7 +204,10 @@ final class Grade {
 			return Integer.MIN_VALUE;
 		}
 		int t = effTop(c);
-		return effKind(c, t) == UNTOUCHED ? Integer.MIN_VALUE : t;
+		byte k = effKind(c, t);
+		// the castle's own ground only: the slopes outside keep the land's own dips and screes (field test
+		// 2026-12-14: small hollows in a rocky slope counted as damage on a new kingdom)
+		return k == UNTOUCHED || k == SLOPE ? Integer.MIN_VALUE : t;
 	}
 
 	/** The kind of land a column is now, by name (field test reports). */

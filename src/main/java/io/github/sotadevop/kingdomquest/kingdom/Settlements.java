@@ -1076,12 +1076,12 @@ public final class Settlements {
 				while (bottom > t - CRATER_DEPTH && level.getBlockState(pos.set(x, bottom - 1, z)).isAir() && !unfixable.contains(pos.asLong())) {
 					bottom--;
 				}
-				// a crater has natural ground at its bottom: where the hole goes deeper, or a building's own floor lies
-				// under it (a camp or a yard set lower than the land plan), it is no damage (field test 2026-12-14:
-				// ~900 such blocks on every undamaged kingdom)
+				// a crater ends on natural ground or in a cave; where a building's own floor or dug space lies under
+				// it (a camp or a yard set lower than the land plan), it is no damage (field test 2026-12-14: ~900
+				// such blocks on every undamaged kingdom)
 				BlockPos floor = new BlockPos(x, bottom - 1, z);
-				if (level.getBlockState(floor).isAir() || allBuilt.contains(floor.asLong())) {
-					continue;
+				if (allBuilt.contains(floor.asLong())) {
+					continue; // a cellar, the moat or a camp's yard dug below the land plan: theirs, not a crater
 				}
 				for (int y = bottom; y <= t; y++) {
 					long key = BlockPos.asLong(x, y, z);
