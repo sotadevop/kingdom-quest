@@ -67,7 +67,9 @@ final class Guild {
 	}
 
 	private static net.minecraft.world.entity.Mob newHorse(ServerLevel level, KingdomNpc ally, ServerPlayer lord) {
-		net.minecraft.world.entity.Entity e = net.minecraft.world.entity.EntityType.HORSE.create(level, EntitySpawnReason.MOB_SUMMONED);
+		net.minecraft.world.entity.EntityType<?> type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(
+				net.minecraft.resources.Identifier.withDefaultNamespace("horse"));
+		net.minecraft.world.entity.Entity e = type == null ? null : type.create(level, EntitySpawnReason.MOB_SUMMONED);
 		if (!(e instanceof net.minecraft.world.entity.Mob m)) {
 			return null;
 		}
@@ -166,8 +168,14 @@ final class Guild {
 		if (server.getTickCount() % 100 == 3) {
 			// horses whose rider went home, fell or left this world go too
 			for (ServerLevel level : server.getAllLevels()) {
-				for (net.minecraft.world.entity.Mob m : level.getEntities(net.minecraft.world.entity.EntityType.HORSE,
-						h -> h.isAlive() && h.getPassengers().isEmpty() && h.getAttached(People.ROLE) != null && h.getAttached(People.ROLE).startsWith(HORSE))) {
+				List<net.minecraft.world.entity.Mob> horses = new ArrayList<>();
+				for (net.minecraft.world.entity.Entity h : level.getAllEntities()) {
+					if (h instanceof net.minecraft.world.entity.Mob hm && hm.isAlive() && hm.getPassengers().isEmpty() && hm.getAttached(People.ROLE) != null
+							&& hm.getAttached(People.ROLE).startsWith(HORSE)) {
+						horses.add(hm);
+					}
+				}
+				for (net.minecraft.world.entity.Mob m : horses) {
 					String rider = m.getAttached(People.ROLE).substring(HORSE.length());
 					boolean near = !level.getEntities(KingdomNpc.TYPE, m.getBoundingBox().inflate(24),
 							e -> e.isAlive() && e.getUUID().toString().equals(rider) && e.post() == 0).isEmpty();
@@ -287,7 +295,7 @@ final class Guild {
 			if (f != null) {
 				npc.getLookControl().setLookAt(f.getX() + 0.5, f.getY() + 0.5, f.getZ() + 0.5);
 				if (role != 1 && npc.getRandom().nextInt(2) == 0) {
-					npc.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+					npc.swingArm();
 				}
 			}
 		}
