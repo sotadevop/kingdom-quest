@@ -3,7 +3,7 @@
 	"id": "kingdomquest",
 	"version": "${version}",
 	"name": "KingdomQuest",
-	"description": "Kingdoms you found and grow from a tent to a citadel.",
+	"description": "Found a kingdom and grow it from a tent to a citadel.",
 	"authors": [
 		"sota"
 	],
