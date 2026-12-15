@@ -21,3 +21,7 @@ lumber camp east, mine camp north.
   simulation (can you reach every door, bed, store and room without jumping?). CI runs it on every push.
 - `tools/preview.py` renders any part of an assembled settlement (`KQ_FETCH=1` downloads the vanilla assets it needs
   from misode/mcmeta `26.3-assets` into `ref/`), `tools/render.py` is the renderer behind it.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). You may use, change and share KingdomQuest, but any distributed version, including a modified one, must be released under the GPL-3.0 with its source code.
