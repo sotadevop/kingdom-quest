@@ -49,8 +49,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          jar=$(ls build/libs/kingdomquest-*.jar | grep -v sources)
-          gh release create "$TAG" "$jar" \
+          # Same file names on every release: <mod id>-<version>+mc<Minecraft version>.jar, with
+          # its checksum next to it so downloads can be checked.
+          version=${TAG#v}
+          mc=$(grep '^minecraft_version=' gradle.properties | cut -d= -f2)
+          jar="kingdomquest-$version+mc$mc.jar"
+          cp "$(ls build/libs/kingdomquest-*.jar | grep -v sources)" "$jar"
+          sha256sum "$jar" > SHA256SUMS.txt
+          gh release create "$TAG" "$jar" SHA256SUMS.txt \
             --target "$GITHUB_SHA" \
-            --title "KingdomQuest $TAG" \
+            --title "KingdomQuest $version" \
             --notes-file .github/release-notes.md
