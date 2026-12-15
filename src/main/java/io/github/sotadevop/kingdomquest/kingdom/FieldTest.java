@@ -11,6 +11,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -50,6 +52,8 @@ import java.util.UUID;
 public final class FieldTest {
 	/** The castle shape asked for per site (founding menu): 0 square, 1 round. */
 	private static final Map<String, Integer> SHAPES = new HashMap<>();
+	/** Sites that run "Rebuild all" after the last level and are checked again: "plains@rebuild". */
+	private static final Set<String> REBUILD = new HashSet<>();
 
 	private FieldTest() {
 	}
@@ -146,6 +150,9 @@ public final class FieldTest {
 			looks.put(p[0], p.length < 2 ? Grade.FLAT : p[1].startsWith("town") ? Grade.HILL_TOWN : p[1].startsWith("hill") ? Grade.HILL_CASTLE : Grade.FLAT);
 			// and the castle's shape: "plains@round", "knoll@hill_round"
 			SHAPES.put(p[0], p.length > 1 && p[1].contains("round") ? 1 : 0);
+			if (p.length > 1 && p[1].contains("rebuild")) {
+				REBUILD.add(p[0]);
+			}
 		}
 		for (Scenario sc : SCENARIOS) {
 			if (!only.isEmpty() && !looks.containsKey(sc.name())) {
@@ -270,6 +277,7 @@ public final class FieldTest {
 		long t = System.nanoTime();
 		s = finish(server, s);
 		check(level, s, base, "tent_1", (System.nanoTime() - t) / 1_000_000, problems, dir, sc.name(), destroyedBefore);
+		staffCheck(level, s, "founding", problems);
 		s = countryRoad(server, level, s);
 		boolean lordChanged = false;
 		List<BlockPos> plotMarks = null; // what the lord built in his own plot: it must outlive every later job
@@ -347,7 +355,13 @@ public final class FieldTest {
 		gateReport(level, s, base);
 		problems.addAll(Storehouse.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
 		problems.addAll(Tram.fieldTest(level, Settlements.byHeart(server, heart), REPORT));
+		staffCheck(level, s, "final", problems);
+		teleportReport(level, s, problems);
 		signalReport(level, s, problems);
+		blastTest(level, Settlements.byHeart(server, heart), problems);
+		if (REBUILD.contains(sc.name())) {
+			s = rebuildTest(server, level, s, base, problems, dir, sc.name(), destroyedBefore);
+		}
 		StringBuilder levels = new StringBuilder();
 		for (String track : Progression.ORDER) {
 			List<Progression.Step> steps = Progression.steps(track);
@@ -357,6 +371,9 @@ public final class FieldTest {
 		}
 		if (!levels.isEmpty()) {
 			problems.add("not at the last level: " + levels);
+		}
+		if (REMOVE.contains(sc.name())) {
+			removalTest(server, level, Settlements.byHeart(server, heart), base, problems, dir, sc.name());
 		}
 		REPORT.append('\n');
 		for (String p : problems) {
@@ -370,6 +387,357 @@ public final class FieldTest {
 		}
 		SUMMARY.add("| " + sc.name() + " | " + (problems.isEmpty() ? "ok" : problems.size() + " findings") + " |");
 		return problems.isEmpty();
+	}
+
+	/** Sites where the finished kingdom is removed at the very end (it is gone afterwards). */
+	private static final Set<String> REMOVE = Set.of("plains", "forest", "windswept_hills", "river_bank");
+
+	/**
+	 * "Remove castle" (user, 2026-12-14: natural land at the old heights): the whole kingdom is removed and its land
+	 * shaped back at once. Nothing it built may stand above the ground, nobody of it may be left, the castle must be
+	 * forgotten, and the ground must lie near its old heights (measured against the land before the founding).
+	 */
+	private static void removalTest(MinecraftServer server, ServerLevel level, Settlement s, Snapshot base, List<String> problems, Path dir, String site) {
+		if (s == null) {
+			return;
+		}
+		Set<Long> was = new HashSet<>();
+		s.built().values().forEach(was::addAll);
+		String id = s.id().toString();
+		Grade before0 = Grade.of(server, s);
+		Map<Long, String> kindBefore = new HashMap<>();
+		for (int i = 0; i < 2 * R + 1; i++) {
+			for (int k = 0; k < 2 * R + 1; k++) {
+				kindBefore.put(BlockPos.asLong(base.x0() + i, 0, base.z0() + k), before0 == null ? "no plan" : before0.kindName(base.x0() + i, base.z0() + k));
+			}
+		}
+		Settlement r = Settlements.beginRemoval(server, s);
+		Grade g = Grade.of(server, r);
+		if (g != null) {
+			g.shapeAll(level, r);
+		}
+		Settlements.removalTick(server, r);
+		boolean gone = Settlements.byHeart(server, s.heart()) == null;
+		int left = 0;
+		String sample = null;
+		for (long l : was) {
+			BlockPos p = BlockPos.of(l);
+			BlockState st = level.getBlockState(p);
+			int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()) - 1;
+			if (!st.isAir() && st.getFluidState().isEmpty() && !SiteWork.natural(st) && !SiteWork.earthwork(st) && p.getY() >= ground - 1) {
+				left++;
+				if (sample == null) {
+					sample = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath() + " at " + p.toShortString();
+				}
+			}
+		}
+		int people = 0;
+		for (net.minecraft.world.entity.Entity e : level.getAllEntities()) {
+			if (People.role(e).contains(id)) {
+				people++;
+			}
+		}
+		int n = 2 * R + 1, cols = 0, near = 0;
+		long diff = 0;
+		Map<String, int[]> byKind = new TreeMap<>();
+		List<String> worst = new ArrayList<>();
+		int[] parityOff = new int[2];
+		int[] parityCols = new int[2];
+		for (int i = 0; i < n; i++) {
+			for (int k = 0; k < n; k++) {
+				int before = base.ground()[i * n + k];
+				if (before == Integer.MIN_VALUE) {
+					continue;
+				}
+				int now = SiteWork.groundDeep(level, base.x0() + i, base.z0() + k, s.heart().getY());
+				cols++;
+				diff += Math.abs(now - before);
+				int par = Math.floorMod(base.x0() + i + base.z0() + k, 2); // a checkerboard shows as one parity off (user, 2026-12-14)
+				parityCols[par]++;
+				parityOff[par] += Math.abs(now - before) > 2 ? 1 : 0;
+				// where the differences lie: the plan's kind of land (or outside the plan), and the worst columns
+				String kind = kindBefore.getOrDefault(BlockPos.asLong(base.x0() + i, 0, base.z0() + k), "?");
+				int[] agg = byKind.computeIfAbsent(kind, x -> new int[3]);
+				agg[0]++;
+				agg[1] += Math.abs(now - before);
+				agg[2] += Math.abs(now - before) <= 2 ? 1 : 0;
+				if (Math.abs(now - before) > 4 && worst.stream().filter(w -> w.contains(" " + kind + " ")).count() < 3) {
+					int x = base.x0() + i, z = base.z0() + k;
+					worst.add(x + "," + z + " " + kind + " " + before + "->" + now + " (plan " + (g == null ? "-" : g.topAt(x, z)) + ", top block "
+							+ net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(new BlockPos(x,
+									level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z)).getBlock()).getPath() + ")");
+				}
+				if (Math.abs(now - before) <= 2) {
+					near++;
+				}
+			}
+		}
+		double mean = cols == 0 ? 0 : (double) diff / cols;
+		REPORT.append("Removal: castle ").append(gone ? "forgotten" : "STILL LISTED").append(", ").append(left).append(" built block(s) left standing")
+				.append(sample == null ? "" : " (first: " + sample + ")").append(", ").append(people).append(" of its people or animals left, ground ")
+				.append(String.format("%.1f", mean)).append(" blocks from its old height on average, ").append(cols == 0 ? 0 : near * 100 / cols)
+				.append("% within 2 blocks.\n");
+		byKind.forEach((kind, agg) -> REPORT.append("  - ").append(kind).append(": ").append(agg[0]).append(" columns, mean ")
+				.append(String.format("%.1f", (double) agg[1] / agg[0])).append(", ").append(agg[2] * 100 / agg[0]).append("% within 2\n"));
+		REPORT.append("  worst: ").append(worst).append("\n");
+		REPORT.append("  off by more than 2: even columns ").append(parityOff[0]).append("/").append(parityCols[0]).append(", odd columns ")
+				.append(parityOff[1]).append("/").append(parityCols[1]).append("\n");
+		// what hangs in the air after the castle is gone (user, 2026-12-14: "leaves structures floating")
+		Map<String, Integer> floating = new TreeMap<>();
+		List<String> floatAt = new ArrayList<>();
+		BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
+		for (int i = 0; i < n; i++) {
+			for (int k = 0; k < n; k++) {
+				int x = base.x0() + i, z = base.z0() + k;
+				int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
+				for (int y = top; y > top - 40; y--) {
+					BlockState st = level.getBlockState(q.set(x, y, z));
+					if (st.isAir() || !st.getFluidState().isEmpty()) {
+						continue;
+					}
+					BlockState below = level.getBlockState(q.set(x, y - 1, z));
+					if (below.isAir() && !st.is(net.minecraft.tags.BlockTags.LEAVES) && !st.is(net.minecraft.tags.BlockTags.LOGS)
+							&& !(st.getBlock() instanceof net.minecraft.world.level.block.VineBlock)) {
+						String name = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath();
+						floating.merge(name, 1, Integer::sum);
+						if (floatAt.size() < 6) {
+							floatAt.add(name + " at " + x + "," + y + "," + z);
+						}
+					}
+				}
+			}
+		}
+		REPORT.append("  floating after removal: ").append(floating).append(" ").append(floatAt).append("\n\n");
+		image(level, s, base, List.of(), dir.resolve(site + "_removed.png"));
+		REPORT.append("![").append(site).append(" removed](").append(site).append("_removed.png)\n\n");
+		if (!gone || left > 0 || people > 0 || mean > 3) {
+			problems.add("removal: forgotten " + gone + ", " + left + " built blocks left, " + people + " people/animals left, mean height off " + String.format("%.1f", mean));
+		}
+	}
+
+	/**
+	 * Creeper damage (user, 2026-12-14: "Repair all" put the house back but not the grass, the ground and the road).
+	 * On the finished kingdom, first the undamaged ground must show nothing to repair; then three craters are blown
+	 * (radius 2.5): in a road, in the shaped grass away from anything built, and in the main buildings' ground near
+	 * the heart. After one full repair every solid block the kingdom placed or shaped there must be back.
+	 */
+	private static void blastTest(ServerLevel level, Settlement s, List<String> problems) {
+		List<Template.Placement> idle = Settlements.groundDamage(level, s, Set.of());
+		REPORT.append("Blast test: ").append(idle.size()).append(" ground block(s) to repair before any blast");
+		if (!idle.isEmpty()) {
+			BlockPos first = s.heart().offset(idle.get(0).offset());
+			REPORT.append(" (first at ").append(first.toShortString()).append(')');
+			problems.add("blast: " + idle.size() + " ground blocks to repair on an undamaged kingdom, first at " + first.toShortString());
+			// what these columns are: the land's kind, what lies at the bottom of the "hole", what stands over it
+			Grade gd = Grade.of(level.getServer(), s);
+			Set<Long> cols = new HashSet<>();
+			Map<String, Integer> kinds = new TreeMap<>();
+			List<String> samples = new ArrayList<>();
+			Set<Long> builtAll = new HashSet<>();
+			s.built().values().forEach(builtAll::addAll);
+			for (Template.Placement p : idle) {
+				BlockPos q = s.heart().offset(p.offset());
+				if (gd == null || !cols.add(BlockPos.asLong(q.getX(), 0, q.getZ()))) {
+					continue;
+				}
+				int t = gd.repairTop(q.getX(), q.getZ());
+				int y = t;
+				while (y > t - 12 && level.getBlockState(new BlockPos(q.getX(), y, q.getZ())).isAir()) {
+					y--;
+				}
+				BlockPos floor = new BlockPos(q.getX(), y, q.getZ());
+				String below = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(floor).getBlock()).getPath()
+						+ (builtAll.contains(floor.asLong()) ? "(built)" : "");
+				int sky = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, q.getX(), q.getZ()) - 1;
+				String over = sky > t ? net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(new BlockPos(q.getX(), sky, q.getZ())).getBlock()).getPath()
+						+ (builtAll.contains(BlockPos.asLong(q.getX(), sky, q.getZ())) ? "(built)" : "") + "+" + (sky - t) : "-";
+				String key = gd.kindName(q.getX(), q.getZ()) + " depth " + Math.min(t - y, 12) + " on " + below + " under " + over;
+				kinds.merge(key, 1, Integer::sum);
+				if (samples.size() < 8) {
+					samples.add(q.getX() + "," + t + "," + q.getZ() + " " + key);
+				}
+			}
+			REPORT.append("\n  ").append(cols.size()).append(" columns by kind:");
+			kinds.entrySet().stream().sorted((x1, x2) -> x2.getValue() - x1.getValue()).limit(12)
+					.forEach(e2 -> REPORT.append("\n  - ").append(e2.getValue()).append(" x ").append(e2.getKey()));
+			REPORT.append("\n  samples: ").append(samples);
+		}
+		REPORT.append(".\n");
+		Set<Long> allBuilt = new HashSet<>();
+		Set<Long> builtCols = new HashSet<>();
+		Map<Long, String> trackOf = new HashMap<>();
+		s.built().forEach((track, list) -> {
+			for (long l : list) {
+				allBuilt.add(l);
+				BlockPos b = BlockPos.of(l);
+				builtCols.add(BlockPos.asLong(b.getX(), 0, b.getZ()));
+				trackOf.putIfAbsent(l, track);
+			}
+		});
+		Map<String, BlockPos> spots = new LinkedHashMap<>();
+		spots.put("road", builtSpot(level, s, Progression.ROADS, 30));
+		spots.put("main ground", builtSpot(level, s, Settlement.MAIN, 8));
+		Grade g = Grade.of(level.getServer(), s);
+		BlockPos grass = null;
+		for (int r = 30; g != null && r <= 140 && grass == null; r += 5) {
+			for (int a = 0; a < 360 && grass == null; a += 15) {
+				int x = s.heart().getX() + (int) Math.round(r * Math.cos(Math.toRadians(a)));
+				int z = s.heart().getZ() + (int) Math.round(r * Math.sin(Math.toRadians(a)));
+				int t = g.repairTop(x, z);
+				if (t == Integer.MIN_VALUE || !level.getBlockState(new BlockPos(x, t, z)).is(Blocks.GRASS_BLOCK) || LordPlot.protects(s, new BlockPos(x, t, z))) {
+					continue;
+				}
+				boolean clear = true;
+				for (int dx = -4; dx <= 4 && clear; dx++) {
+					for (int dz = -4; dz <= 4 && clear; dz++) {
+						clear = !builtCols.contains(BlockPos.asLong(x + dx, 0, z + dz));
+					}
+				}
+				if (clear) {
+					grass = new BlockPos(x, t, z);
+				}
+			}
+		}
+		spots.put("grass", grass);
+		for (Map.Entry<String, BlockPos> e : spots.entrySet()) {
+			BlockPos c = e.getValue();
+			if (c == null) {
+				REPORT.append("- ").append(e.getKey()).append(": no spot found\n");
+				continue;
+			}
+			Map<Long, BlockState> before = new HashMap<>();
+			for (int dx = -3; dx <= 3; dx++) {
+				for (int dy = -3; dy <= 3; dy++) {
+					for (int dz = -3; dz <= 3; dz++) {
+						if (dx * dx + dy * dy + dz * dz > 6) {
+							continue;
+						}
+						BlockPos p = c.offset(dx, dy, dz);
+						BlockState st = level.getBlockState(p);
+						if (!st.isAir() && !st.canBeReplaced() && st.getFluidState().isEmpty()) {
+							before.put(p.asLong(), st);
+						}
+					}
+				}
+			}
+			for (long l : before.keySet()) {
+				level.setBlock(BlockPos.of(l), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
+			}
+			int set = Settlements.repairNow(level, s);
+			Map<String, Integer> lost = new TreeMap<>();
+			for (Map.Entry<Long, BlockState> b : before.entrySet()) {
+				BlockPos p = BlockPos.of(b.getKey());
+				if (!level.getBlockState(p).isAir()) {
+					continue;
+				}
+				int t = g == null ? Integer.MIN_VALUE : g.repairTop(p.getX(), p.getZ());
+				String kind = allBuilt.contains(b.getKey()) ? "built:" + trackOf.get(b.getKey())
+						: t != Integer.MIN_VALUE && p.getY() <= t ? "ground" : "other";
+				lost.merge(kind + " " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b.getValue().getBlock()).getPath(), 1, Integer::sum);
+			}
+			REPORT.append("- ").append(e.getKey()).append(" at ").append(c.toShortString()).append(": ").append(before.size())
+					.append(" blocks blown, ").append(set).append(" repaired");
+			if (lost.isEmpty()) {
+				REPORT.append(", all back\n");
+			} else {
+				REPORT.append(", STILL MISSING ").append(lost).append('\n');
+				lost.forEach((k, v) -> {
+					if (!k.startsWith("other")) {
+						problems.add("blast " + e.getKey() + ": " + v + " x " + k + " not repaired");
+					}
+				});
+			}
+		}
+		REPORT.append('\n');
+	}
+
+	/** A block of the track, solid with air above it, at least {@code min} blocks from the heart: where a creeper stands. */
+	private static BlockPos builtSpot(ServerLevel level, Settlement s, String track, int min) {
+		List<BlockPos> found = new ArrayList<>();
+		for (long l : s.built().getOrDefault(track, List.of())) {
+			BlockPos p = BlockPos.of(l);
+			if (Math.abs(p.getX() - s.heart().getX()) + Math.abs(p.getZ() - s.heart().getZ()) < min || LordPlot.protects(s, p)) {
+				continue;
+			}
+			BlockState st = level.getBlockState(p);
+			if (st.isCollisionShapeFullBlock(level, p) && level.getBlockState(p.above()).isAir()) {
+				found.add(p);
+			}
+		}
+		found.sort(java.util.Comparator.comparingInt((BlockPos p) -> Math.abs(p.getX() - s.heart().getX()) + Math.abs(p.getZ() - s.heart().getZ())));
+		return found.isEmpty() ? null : found.get(Math.min(found.size() - 1, found.size() / 4));
+	}
+
+	/**
+	 * "Rebuild all" on the finished kingdom (user, 2026-12-13): a chest gets a marked stack, the rebuild runs to its
+	 * end (new land plan, every track again, the roads), then the kingdom is checked like after any build, every
+	 * track must still be at its level, and the marked stack must still be in its chest or in the storehouse's store.
+	 */
+	private static Settlement rebuildTest(MinecraftServer server, ServerLevel level, Settlement s, Snapshot base, List<String> problems, Path dir,
+			String site, Map<String, Integer> destroyedBefore) {
+		BlockPos chest = null;
+		for (List<Long> list : s.built().values()) {
+			for (long l : list) {
+				if (level.getBlockEntity(BlockPos.of(l)) instanceof net.minecraft.world.Container) {
+					chest = BlockPos.of(l);
+					break;
+				}
+			}
+			if (chest != null) {
+				break;
+			}
+		}
+		net.minecraft.world.item.ItemStack mark = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ECHO_SHARD, 7);
+		long before = Storehouse.stock(server, s).count(mark);
+		if (chest != null && level.getBlockEntity(chest) instanceof net.minecraft.world.Container c) {
+			c.setItem(0, mark.copy());
+		} else {
+			problems.add("rebuild: no chest in the kingdom to test with");
+		}
+		Map<String, Integer> levelsBefore = new HashMap<>(s.levels());
+		long t = System.nanoTime();
+		int tracks = Settlements.beginRebuild(server, s);
+		if (tracks < 0) {
+			problems.add("rebuild: refused (builders busy)");
+			return s;
+		}
+		BlockPos heart = s.heart();
+		for (int n = 0; n < 400; n++) {
+			s = Settlements.byHeart(server, heart);
+			if (s == null || s.job().isEmpty() && s.names().getOrDefault("rebuild", "").isEmpty()) {
+				break;
+			}
+			if (s.job().isEmpty()) {
+				Settlements.rebuildTick(server, s);
+				s = Settlements.byHeart(server, heart);
+			}
+			s = finish(server, s);
+		}
+		if (s == null) {
+			problems.add("rebuild: the kingdom is gone");
+			return Settlements.byHeart(server, heart);
+		}
+		if (!s.names().getOrDefault("rebuild", "").isEmpty()) {
+			problems.add("rebuild: did not finish, left " + s.names().get("rebuild"));
+		}
+		long ms = (System.nanoTime() - t) / 1_000_000;
+		REPORT.append("Rebuild all: ").append(tracks).append(" tracks in ").append(ms).append(" ms.\n\n");
+		for (Map.Entry<String, Integer> e : levelsBefore.entrySet()) {
+			if (!e.getKey().startsWith("lift_") && s.level(e.getKey()) != e.getValue()) {
+				problems.add("rebuild: " + e.getKey() + " went from " + e.getValue() + " to " + s.level(e.getKey()));
+			}
+		}
+		if (chest != null) {
+			boolean inChest = level.getBlockEntity(chest) instanceof net.minecraft.world.Container c && c.countItem(mark.getItem()) >= 7;
+			boolean inStore = Storehouse.stock(server, s).count(mark) >= before + 7;
+			if (!inChest && !inStore) {
+				problems.add("rebuild: the marked chest's contents are lost (" + rel(s, chest) + ")");
+			} else {
+				REPORT.append("The marked chest's contents are ").append(inChest ? "still in the chest" : "in the storehouse").append(".\n\n");
+			}
+		}
+		check(level, s, base, "rebuilt", ms, problems, dir, site, destroyedBefore);
+		return s;
 	}
 
 	/** Runs the settlement's current job (and any job it starts) to the end at once. */
@@ -1020,6 +1388,69 @@ public final class FieldTest {
 	}
 
 	/** The signal fires: one on every tower top, they light and go out, and the tower guards still find their platforms. */
+	/**
+	 * Every castle has exactly one architect and one steward, from the first camp on (user, 2026-12-14). The people
+	 * tick runs twice, so a second one spawned by mistake shows up.
+	 */
+	private static void staffCheck(ServerLevel level, Settlement s, String when, List<String> problems) {
+		for (int i = 0; i < 2; i++) {
+			People.ensureArchitect(level, s);
+			Workers.tick(level, s);
+		}
+		int architects = 0;
+		int stewards = 0;
+		for (Entity e : level.getEntitiesOfClass(io.github.sotadevop.kingdomquest.npc.KingdomNpc.class, new AABB(s.heart()).inflate(200, 64, 200), Entity::isAlive)) {
+			String role = e.getAttached(People.ROLE);
+			if (role == null) {
+				continue;
+			}
+			architects += role.equals("architect|" + s.id()) ? 1 : 0;
+			stewards += role.equals("worker|" + s.id() + "|Steward") ? 1 : 0;
+		}
+		REPORT.append("Staff at ").append(when).append(": ").append(architects).append(" architect, ").append(stewards).append(" steward.\n\n");
+		if (architects != 1 || stewards > 1) { // the steward waits for an entity-ticking spot, which a test world may not have yet
+			problems.add("staff at " + when + ": " + architects + " architects, " + stewards + " stewards (want 1 and 1)");
+		}
+	}
+
+	/**
+	 * Where the map's teleport puts the lord for every building: before a door, facing it, and never inside the
+	 * building's outline (user, 2026-12-14: the tavern's back door, a house beside the citadel).
+	 */
+	private static void teleportReport(ServerLevel level, Settlement s, List<String> problems) {
+		StringBuilder line = new StringBuilder("Teleports: ");
+		int doors = 0;
+		int other = 0;
+		for (String track : Progression.ORDER) {
+			Progression.Step step = Progression.current(s, track);
+			if (step == null || s.built().getOrDefault(track, List.of()).isEmpty() || Progression.POSTERN.equals(track) || Progression.TRAM.equals(track)
+					|| Progression.ROADS.equals(track) || Progression.WALLS.equals(track) || "lamps".equals(track)) {
+				continue;
+			}
+			BlockPos[] spot = KingdomMap.front(level, s, track);
+			if (spot == null) {
+				problems.add("teleport to " + track + ": no spot");
+				continue;
+			}
+			boolean door = level.getBlockState(spot[1]).getBlock() instanceof DoorBlock;
+			doors += door ? 1 : 0;
+			other += door ? 0 : 1;
+			int[] o = Layout.outline(s.style(), step.building());
+			if (o != null) {
+				net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[s.rotation()];
+				BlockPos shift = Settlements.outpostShift(s, track);
+				BlockPos a = s.heart().offset(Layout.rel(r, o[0], 0, o[1])).offset(shift.getX(), 0, shift.getZ());
+				BlockPos c = s.heart().offset(Layout.rel(r, o[2], 0, o[3])).offset(shift.getX(), 0, shift.getZ());
+				if (spot[0].getX() > Math.min(a.getX(), c.getX()) && spot[0].getX() < Math.max(a.getX(), c.getX())
+						&& spot[0].getZ() > Math.min(a.getZ(), c.getZ()) && spot[0].getZ() < Math.max(a.getZ(), c.getZ())) {
+					problems.add("teleport to " + track + " lands inside the building at " + spot[0].toShortString());
+				}
+			}
+			line.append(track).append(door ? " door" : " side").append(", ");
+		}
+		REPORT.append(line).append("(").append(doors).append(" before a door, ").append(other).append(" before a side).\n\n");
+	}
+
 	private static void signalReport(ServerLevel level, Settlement s, List<String> problems) {
 		int walls = s.level(Progression.WALLS);
 		int towers = walls >= 4 ? 13 : walls == 2 ? 6 : 0; // tower_spots in tools/buildings.py

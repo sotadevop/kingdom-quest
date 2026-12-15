@@ -37,6 +37,9 @@ public final class Layout {
 	private static final int[] WALL;
 	private static final int MOAT;
 	private static final Map<String, int[]> MOVES = new HashMap<>();
+	/** Per style and template: the front door {x, z, outward x, outward z} and the outline {x0, z0, x1, z1} (base frame). */
+	private static final Map<String, Map<String, int[]>> FRONTS = new HashMap<>();
+	private static final Map<String, Map<String, int[]>> OUTLINES = new HashMap<>();
 	private static final Map<String, int[]> PLOTS = new HashMap<>();
 	private static final Map<String, int[]> RESERVED = new HashMap<>();
 	private static final Map<String, int[]> OUTSIDE = new HashMap<>();
@@ -88,6 +91,15 @@ public final class Layout {
 			round.getAsJsonArray("streets").forEach(t -> ROUND_STREETS.add(ints(t.getAsJsonArray(), new int[5])));
 		}
 		readMap(j, "relocate", MOVES);
+		for (String key : new String[] {"fronts", "outlines"}) {
+			if (j.has(key)) {
+				for (Map.Entry<String, JsonElement> e : j.getAsJsonObject(key).entrySet()) {
+					Map<String, int[]> m = new HashMap<>();
+					readMap(j.getAsJsonObject(key), e.getKey(), m);
+					(key.equals("fronts") ? FRONTS : OUTLINES).put(e.getKey(), Map.copyOf(m));
+				}
+			}
+		}
 		readMap(j, "plots", PLOTS);
 		readMap(j, "reserved", RESERVED);
 		readMap(j, "outside", OUTSIDE);
@@ -313,6 +325,21 @@ public final class Layout {
 	}
 
 	/** The main building's own plot (castle, keep, motte), north of the square: x0, z0, x1, z1. */
+	/**
+	 * The template's front door in the base frame, {x, z, outward x, outward z}, as tools/buildings.py records it (the
+	 * biggest hall's street door, or the door that opens to the sky nearest the heart); null when it has none.
+	 */
+	public static int[] front(String style, String building) {
+		int[] f = FRONTS.getOrDefault(style, Map.of()).get(building);
+		return f == null ? null : f.clone();
+	}
+
+	/** What the template covers seen from above (walls and roof, not its steps and fences), base frame; null for a yard. */
+	public static int[] outline(String style, String building) {
+		int[] o = OUTLINES.getOrDefault(style, Map.of()).get(building);
+		return o == null ? null : o.clone();
+	}
+
 	public static int[] keep() {
 		return KEEP.clone();
 	}

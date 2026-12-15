@@ -47,11 +47,26 @@ final class People {
 	private People() {
 	}
 
+	/** Whether {@code pet} belongs to a settlement of {@code player}. */
+	private static boolean ownPet(Entity pet, ServerPlayer player) {
+		String[] p = role(pet).split("\\|");
+		return p.length == 3 && Settlements.all(player.level().getServer()).stream()
+				.anyMatch(s -> s.id().toString().equals(p[1]) && s.owner().equals(player.getUUID()));
+	}
+
 	static void register() {
+		// people and animals of a settlement that is gone leave as they load (reset or removed kingdoms)
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+			if (orphan(level.getServer(), entity)) {
+				entity.discard();
+			}
+		});
 		// our people can't be hurt
 		// and a guard isn't hurt by his own lord (he doesn't turn on him either; he stays at his post)
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> !role(entity).startsWith(ARCHITECT) && !role(entity).startsWith(WORKER)
-				&& !role(entity).startsWith("pet|") && !(entity instanceof KingdomNpc n && n.lord() != null && source.getEntity() != null
+				// pets can fall (they come back, see Pets), only not by their own lord's hand
+				&& !(role(entity).startsWith("pet|") && source.getEntity() instanceof ServerPlayer hitter && ownPet(entity, hitter))
+				&& !(entity instanceof KingdomNpc n && n.lord() != null && source.getEntity() != null
 				&& n.lord().equals(source.getEntity().getUUID()) && (n.role().equals("guard") || Guild.isAlly(n))));
 		UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
 			if (!(player instanceof ServerPlayer sp) || !(entity instanceof KingdomNpc npc)) {
@@ -138,7 +153,10 @@ final class People {
 		int region = io.github.sotadevop.kingdomquest.npc.Folk.region(s.style());
 		int outfit = role.equals(ARCHITECT) ? io.github.sotadevop.kingdomquest.npc.Folk.SCHOLAR
 				: role.equals("builder") ? io.github.sotadevop.kingdomquest.npc.Folk.BUILDER : io.github.sotadevop.kingdomquest.npc.Folk.outfit(name);
-		v.setSkin(io.github.sotadevop.kingdomquest.npc.Folk.skin(region, outfit, name.hashCode() + s.id().hashCode()));
+		int seed = name.hashCode() + s.id().hashCode();
+		// the architect wears the scholars' first two faces, the steward the other two: never the same man twice
+		// (user, 2026-12-14)
+		v.setSkin(io.github.sotadevop.kingdomquest.npc.Folk.skin(region, outfit, role.equals(ARCHITECT) ? Math.floorMod(seed, 2) : seed));
 		BlockPos pos = at;
 		for (int up = 0; up < 12 && !(level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir()); up++) {
 			pos = pos.above();
@@ -204,12 +222,19 @@ final class People {
 		// villagers from older versions of the mod (before our own NPCs) are retired
 		level.getEntitiesOfClass(net.minecraft.world.entity.npc.villager.Villager.class, new AABB(s.heart()).inflate(96, 48, 96),
 				v -> v.getAttached(ROLE) != null).forEach(Entity::discard);
-		if (s.level(Settlement.MAIN) < 4 || !level.isLoaded(s.heart())) {
+		if (s.level(Settlement.MAIN) < 1 || !level.isLoaded(s.heart())) { // from the founding, beside the steward (user, 2026-12-14)
 			return;
 		}
 		List<KingdomNpc> there = find(level, s, ARCHITECT);
 		if (!there.isEmpty()) {
 			named(level, s, there, "Architect");
+			for (KingdomNpc a : there) {
+				int base = KingdomNpc.skinBase(a.skin());
+				if (io.github.sotadevop.kingdomquest.npc.Folk.generated(base) && base % io.github.sotadevop.kingdomquest.npc.Folk.VARIANTS >= 2
+						&& !s.names().containsKey("npcskin|" + role(a))) {
+					a.setSkin(a.skin() - 2); // an architect from before: off the steward's faces
+				}
+			}
 			return;
 		}
 		KingdomNpc v = spawn(level, s, ARCHITECT, personName(level, s, "Architect"), s.heart().offset(Template_rotate(s, 0, -2)));
@@ -358,8 +383,41 @@ final class People {
 		}
 	}
 
+	/**
+	 * Everyone and everything of the settlement leaves: workers, guards, the architect, merchants, animals and pets
+	 * (user, 2026-12-14: after a reset the old steward stayed, and the next kingdom had two). Their tags carry the
+	 * settlement's id; what is out of reach now goes when it loads (see {@link #orphan}).
+	 */
 	static void removeAll(ServerLevel level, Settlement s) {
-		discardWorkers(level, s);
-		find(level, s, ARCHITECT).forEach(Entity::discard);
+		String id = s.id().toString();
+		for (ServerLevel l : level.getServer().getAllLevels()) {
+			List<Entity> gone = new java.util.ArrayList<>();
+			for (Entity e : l.getAllEntities()) {
+				String[] p = role(e).split("\\|");
+				if (p.length >= 2 && p[1].equals(id)) {
+					gone.add(e);
+				}
+			}
+			gone.forEach(Entity::discard);
+		}
+	}
+
+	/** Whether the entity belongs to a settlement that no longer exists (its tag names a settlement id). */
+	static boolean orphan(net.minecraft.server.MinecraftServer server, Entity e) {
+		String[] p = role(e).split("\\|");
+		if (p.length < 2 || p[1].length() != 36) {
+			return false;
+		}
+		for (Settlement s : Settlements.all(server)) {
+			if (s.id().toString().equals(p[1])) {
+				return false;
+			}
+		}
+		try {
+			java.util.UUID.fromString(p[1]);
+			return true;
+		} catch (IllegalArgumentException ex) {
+			return false;
+		}
 	}
 }

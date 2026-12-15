@@ -194,6 +194,67 @@ final class Grade {
 		return i < 0 ? Integer.MIN_VALUE : effTop(i);
 	}
 
+	/**
+	 * The top a shaped column was given (world y), for repairs: a crater there is damage to the kingdom's ground.
+	 * MIN_VALUE where the land was left as nature made it, or the shaping hasn't reached it yet.
+	 */
+	int repairTop(int x, int z) {
+		int c = index(x, z);
+		if (c < 0 || this.kind[c] == UNTOUCHED || !settled(x, z)) {
+			return Integer.MIN_VALUE;
+		}
+		int t = effTop(c);
+		byte k = effKind(c, t);
+		// the castle's own ground only: the slopes outside keep the land's own dips and screes (field test
+		// 2026-12-14: small hollows in a rocky slope counted as damage on a new kingdom)
+		return k == UNTOUCHED || k == SLOPE ? Integer.MIN_VALUE : t;
+	}
+
+	/** The kind of land a column is now, by name (field test reports). */
+	String kindName(int x, int z) {
+		int c = index(x, z);
+		if (c < 0) {
+			return "outside";
+		}
+		byte k = effKind(c, effTop(c));
+		return switch (k) {
+			case PLATEAU -> "plateau";
+			case MADE -> "made";
+			case SLOPE -> "slope";
+			case HILL -> "hill";
+			default -> "untouched";
+		};
+	}
+
+	/**
+	 * "Remove castle" (user, 2026-12-14: natural land at its old heights): every column the plan shaped goes back to
+	 * the land's own height (the one read before the work, else the world generator's), as a natural slope with the
+	 * land's layers, and is planted again like the land around it. The work then runs section by section as usual.
+	 */
+	void returnToNature(ServerLevel level) {
+		ChunkGenerator gen = level.getChunkSource().getGenerator();
+		RandomState random = level.getChunkSource().randomState();
+		Map<Long, int[]> cache = new HashMap<>();
+		for (int i = 0; i < this.w; i++) {
+			for (int k = 0; k < this.d; k++) {
+				int c = i * this.d + k;
+				if (this.kind[c] == UNTOUCHED) {
+					continue;
+				}
+				int nat = this.orig != null ? natOf(this, c) : interpolated(gen, random, level, this.x0 + i, this.z0 + k, cache)[0];
+				this.top[c] = (short) nat;
+				this.kind[c] = SLOPE;
+			}
+		}
+		this.all = true;
+		this.shaped.clear();
+		this.planted.clear();
+		this.fresh.clear();
+		java.util.Arrays.fill(this.sig, 0);
+		this.done = false;
+		this.dirty = true;
+	}
+
 	/** True when the column lies on the plateau inside the walls (or its flat band outside them). */
 	boolean onPlateau(int x, int z) {
 		int i = index(x, z);
@@ -417,6 +478,16 @@ final class Grade {
 		GRADES.clear();
 	}
 
+	/** A removed castle's plan goes, from memory and from the world folder. */
+	static void forget(MinecraftServer server, UUID id) {
+		GRADES.remove(id);
+		try {
+			java.nio.file.Files.deleteIfExists(file(server, id));
+		} catch (java.io.IOException e) {
+			io.github.sotadevop.kingdomquest.KingdomQuest.LOG.warn("KingdomQuest: could not delete the site plan of {}", id, e);
+		}
+	}
+
 	private static Path file(MinecraftServer server, UUID id) {
 		return server.getWorldPath(LevelResource.ROOT).resolve("kingdomquest_sites").resolve(id + ".grade");
 	}
@@ -602,6 +673,70 @@ final class Grade {
 	 * world generator's own heights elsewhere.
 	 */
 	static Planned plan(ServerLevel level, BlockPos clicked, Rotation r, int look, boolean round) {
+		return plan(level, clicked, r, look, round, null, null, -1);
+	}
+
+	/** The natural land of a column for a new plan of a shaped site: {bed, water surface, material}, or null to read the land. */
+	interface Natural {
+		int[] at(int x, int z);
+	}
+
+	/**
+	 * A new plan for a settlement's site, for "Rebuild all" (user, 2026-12-13: an existing kingdom gets the current
+	 * generation after an update). The land the old plan shaped is planned from the natural ground the old plan
+	 * recorded (where the builders first worked a column, the ground they found; the generator's guess elsewhere),
+	 * not from the shaped land; beyond the old plan the land is read as it is. The heart and the plateau's height stay
+	 * where they are: everything built, every stored position and the lord's own plot hang on them. Slopes, moat
+	 * band, hills and plot heights follow the current rules. The staging (what is claimed) starts over and is grown
+	 * again by {@link #stage}, so nothing beyond the tier's yard is shaped before its time.
+	 */
+	static Planned replan(ServerLevel level, Settlement s) {
+		Grade old = of(level.getServer(), s);
+		if (old == null) {
+			return null;
+		}
+		ChunkGenerator gen = level.getChunkSource().getGenerator();
+		RandomState random = level.getChunkSource().randomState();
+		Map<Long, int[]> cache = new HashMap<>();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		Natural nat = (x, z) -> {
+			int c = old.index(x, z);
+			if (c < 0) {
+				return null; // beyond the old plan: the land as it is
+			}
+			// inside it, always the recorded ground: even untouched columns may carry camps and roads now
+			int[] g = interpolated(gen, random, level, x, z, cache);
+			int bed = old.orig == null ? g[0] : natOf(old, c);
+			// water stands where the generator has it over its floor (seas, rivers); the bed is the recorded one
+			int surf = g[1] > g[0] ? Math.max(bed, g[1]) : bed;
+			byte mat = 1;
+			if (level.hasChunk(x >> 4, z >> 4)) {
+				BlockState st = level.getBlockState(pos.set(x, bed, z));
+				mat = st.isAir() ? 1 : material(st);
+			}
+			return new int[] {bed, surf, mat};
+		};
+		int forced = old.plateau;
+		Planned p = plan(level, s.heart(), Rotation.values()[s.rotation()], s.level(LOOK), s.level(SHAPE) == 1, nat, forced, old.trees);
+		// the natural ground the old plan knew counts as read: the shaped land is not natural ground
+		for (int i = 0; i < p.grade().w; i++) {
+			for (int k = 0; k < p.grade().d; k++) {
+				int c = old.index(p.grade().x0 + i, p.grade().z0 + k);
+				if (c >= 0) {
+					p.grade().origReal.set(i * p.grade().d + k);
+				}
+			}
+		}
+		return p;
+	}
+
+	/** The natural ground of a column of a staged plan: the real one where it was read, else the planned guess. */
+	private static int natOf(Grade g, int c) {
+		return g.origReal.get(c) ? g.real[c] : g.orig[c];
+	}
+
+	private static Planned plan(ServerLevel level, BlockPos clicked, Rotation r, int look, boolean round, Natural natural, Integer forcedPlateau,
+			float forcedTrees) {
 		int[] ring = ringBox(clicked, r, round);
 		// the places outside the walls that are levelled with the plateau (the tournament field), as world rectangles;
 		// the plan reaches far enough around them for their slopes back to the land
@@ -632,7 +767,12 @@ final class Grade {
 		for (int i = 0; i < w; i++) {
 			for (int k = 0; k < d; k++) {
 				int x = x0 + i, z = z0 + k, c = i * d + k;
-				if (level.hasChunk(x >> 4, z >> 4)) {
+				int[] known = natural == null ? null : natural.at(x, z);
+				if (known != null) {
+					bed[c] = known[0];
+					surf[c] = known[1];
+					mat[c] = (byte) known[2];
+				} else if (level.hasChunk(x >> 4, z >> 4)) {
 					int[] l = land(level, x, z);
 					bed[c] = l[0];
 					surf[c] = l[1];
@@ -672,6 +812,9 @@ final class Grade {
 		int p = Math.max(ground - CAP, Math.min(ground + CAP, heights.get(heights.size() / 2)));
 		if (water != Integer.MIN_VALUE) {
 			p = Math.max(p, water + 1); // a castle in the water stands on an island of its own
+		}
+		if (forcedPlateau != null) {
+			p = forcedPlateau; // a new plan of a built site keeps its plateau
 		}
 		// the relief inside the walls (hill looks), relative to the plateau, and the level of every plot on it
 		Rotation back = back(r);
@@ -834,7 +977,7 @@ final class Grade {
 				}
 			}
 		}
-		float trees = dry == 0 ? 0 : Math.min(0.08f, (float) trunks / dry);
+		float trees = forcedTrees >= 0 ? forcedTrees : dry == 0 ? 0 : Math.min(0.08f, (float) trunks / dry);
 		short[] orig = new short[n];
 		for (int c = 0; c < n; c++) {
 			orig[c] = (short) bed[c];
@@ -988,7 +1131,7 @@ final class Grade {
 		return (h & 0xFFFF) / 32767.5 - 1;
 	}
 
-	private static int[] interpolated(ChunkGenerator gen, RandomState random, ServerLevel level, int x, int z, Map<Long, int[]> cache) {
+	static int[] interpolated(ChunkGenerator gen, RandomState random, ServerLevel level, int x, int z, Map<Long, int[]> cache) {
 		int gx = Math.floorDiv(x, 4) * 4, gz = Math.floorDiv(z, 4) * 4;
 		double fx = (x - gx) / 4.0, fz = (z - gz) / 4.0;
 		int[] a = genAt(gen, random, level, gx, gz, cache), b = genAt(gen, random, level, gx + 4, gz, cache);
@@ -1120,10 +1263,11 @@ final class Grade {
 				return;
 			}
 		}
-		if (server.getTickCount() % 20 == 0) {
+		boolean leaving = s.names().containsKey(Settlements.REMOVING);
+		if (server.getTickCount() % 20 == 0 && !leaving) {
 			g.stage(s); // the yard grows with the tiers
 		}
-		if (server.getTickCount() % 200 == 37) {
+		if (server.getTickCount() % 200 == 37 && !leaving) {
 			Greenery.grow(server, s, 6); // the town's trees and flowers where the land is done
 		}
 		ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
@@ -1177,7 +1321,8 @@ final class Grade {
 		}
 		if (owner != null && server.getTickCount() % 40 == 0 && s.job().isEmpty()
 				&& owner.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(s.heart())) < 200 * 200) {
-			owner.sendOverlayMessage(net.minecraft.network.chat.Component.translatable("kingdomquest.site.shaping", s.name(), g.progress()));
+			owner.sendOverlayMessage(net.minecraft.network.chat.Component.translatable(leaving ? "kingdomquest.remove.progress" : "kingdomquest.site.shaping",
+					s.name(), g.progress()));
 		}
 	}
 
@@ -1217,12 +1362,20 @@ final class Grade {
 		BlockState surface = SiteWork.surface(level, s.heart());
 		List<BlockState> fallback = List.of(surface, SiteWork.subsoil(surface), SiteWork.subsoil(surface), SiteWork.subsoil(surface));
 		int ax = this.x0 + si * SECTION, az = this.z0 + sk * SECTION;
+		// the realm's plan draws the land again here (a section spans up to four chunks)
+		WorldMap.touched(ax, az);
+		WorldMap.touched(ax + SECTION - 1, az);
+		WorldMap.touched(ax, az + SECTION - 1);
+		WorldMap.touched(ax + SECTION - 1, az + SECTION - 1);
 		Map<Long, List<BlockState>> nearby = new HashMap<>(); // layers of the nearest dry land, per 8 x 8 cell
 		Rotation turn = Rotation.values()[s.rotation()];
 		boolean round = Settlements.round(s);
 		int changed = 0;
 		boolean plot = s.level(LordPlot.TRACK) > 0;
 		boolean touchesPlot = false;
+		boolean leaving = s.names().containsKey(Settlements.REMOVING);
+		this.leaving = leaving;
+		int sea = level.getSeaLevel();
 		for (int i = si * SECTION; i < Math.min(this.w, (si + 1) * SECTION); i++) {
 			for (int k = sk * SECTION; k < Math.min(this.d, (sk + 1) * SECTION); k++) {
 				int c = i * this.d + k;
@@ -1245,6 +1398,17 @@ final class Grade {
 					if (column(level, this.x0 + i, this.z0 + k, t, kd, edge, outside, built, fallback, nearby)) {
 						this.fresh.set(c);
 						changed++;
+					}
+					if (leaving && t < sea - 1) {
+						// the land given back below the sea's level was a lake, a river or the sea: its water comes
+						// back too (field test 2026-12-14: an island castle left a dry pit 12 deep)
+						BlockPos.MutableBlockPos wp = new BlockPos.MutableBlockPos();
+						for (int y = t + 1; y <= sea - 1; y++) {
+							if (level.getBlockState(wp.set(this.x0 + i, y, this.z0 + k)).isAir()) {
+								level.setBlock(wp, Blocks.WATER.defaultBlockState(), SiteWork.FLAGS);
+								changed++;
+							}
+						}
 					}
 				}
 			}
@@ -1347,7 +1511,11 @@ final class Grade {
 					}
 				}
 			}
-			sealWater(level, x, z, t, g, stack, built);
+			if (!(this.leaving && t < level.getSeaLevel() - 1)) {
+				// not on a castle going back to nature under the sea's level: its water comes back, and sealing the
+				// cut against the neighbour's water left every other column dirt (user, 2026-12-14: a checkerboard)
+				sealWater(level, x, z, t, g, stack, built);
+			}
 		} else if (t > g) {
 			// fill: the land's own layers, under water only its bed
 			boolean underWater = t < water;
@@ -1434,6 +1602,33 @@ final class Grade {
 				level.setBlock(pos, Blocks.SNOW.defaultBlockState(), SiteWork.FLAGS);
 			}
 		}
+		if (this.leaving) {
+			// a castle going back to nature: what is left of it goes too, the foundations of its roads and walls in the
+			// top of the ground and the posts, fences and signs standing on it (user, 2026-12-14: "leaves structures
+			// floating"; the streets and the wall ring still showed in the land)
+			for (int y = t + 1; y <= t + 16; y++) {
+				BlockState st = level.getBlockState(pos.set(x, y, z));
+				if (!st.isAir() && st.getFluidState().isEmpty() && !built.contains(pos.asLong())
+						&& (!SiteWork.natural(st) || SiteWork.earthwork(st)) && !st.is(BlockTags.LOGS) && !st.is(BlockTags.LEAVES)) {
+					level.setBlock(pos, Blocks.AIR.defaultBlockState(), SiteWork.FLAGS);
+				}
+			}
+			for (int j = 0; j < 4; j++) {
+				BlockState st = level.getBlockState(pos.set(x, t - j, z));
+				if (!built.contains(pos.asLong()) && st.getFluidState().isEmpty() && (!SiteWork.natural(st) || SiteWork.earthwork(st)
+						|| st.is(Blocks.DIRT_PATH) || st.is(Blocks.GRAVEL) && !wet || st.is(Blocks.COARSE_DIRT) && kd == SLOPE && j == 0)) {
+					level.setBlock(pos, wet && t < water ? bedOf(stack) : fallback.get(Math.min(j, fallback.size() - 1)), SiteWork.FLAGS);
+				}
+			}
+			// its streets and the wall ring showed as bare dirt and stone lines: dry ground gets the land's own top
+			// again, but sand stays sand and a steep rock face rock
+			BlockState top = level.getBlockState(pos.set(x, t, z));
+			boolean dry = !(wet && t < water) && level.getFluidState(pos.set(x, t + 1, z)).isEmpty();
+			if (dry && !built.contains(BlockPos.asLong(x, t, z)) && top.getBlock() != fallback.get(0).getBlock() && SiteWork.terrain(top)
+					&& !top.is(BlockTags.SAND) && !(steepness(x, z) >= 2 && material(top) == 2)) {
+				level.setBlock(pos.set(x, t, z), fallback.get(0), SiteWork.FLAGS);
+			}
+		}
 		// caves and holes under made ground and the plateau are filled, so nothing caves in or opens later
 		{
 			BlockState deep = stack.get(stack.size() - 1);
@@ -1486,6 +1681,9 @@ final class Grade {
 	}
 
 	/** Water beside a cut column, standing higher than its new top, is walled off by a bank: nothing floods the cut. */
+	/** The shaping now gives a castle's land back to nature (see shape). */
+	private boolean leaving;
+
 	private static void sealWater(ServerLevel level, int x, int z, int t, int g, List<BlockState> stack, Set<Long> built) {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		for (int y = t + 1; y <= g + 1; y++) {

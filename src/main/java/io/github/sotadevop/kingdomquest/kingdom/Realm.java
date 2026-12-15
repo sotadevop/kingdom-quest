@@ -43,10 +43,28 @@ final class Realm {
 		return player.getName().getString() + "'s Realm";
 	}
 
+	/** Land shown around each place on the realm map, and the largest piece one layer covers at full detail. */
+	private static final int LAND_AROUND = 384;
+	/** Blocks of land drawn one by one around the castle's walls and buildings. */
+	private static final int PLAN_AROUND = 64;
+	private static final int LAND_MAX = 1280;
+
+	/** Who shows the realm, and so which parts of it (user, 2026-12-13): see RealmScreen. */
+	static final String ARCHITECT = "architect";
+	static final String STEWARD = "steward";
+	static final String ITEM = "item";
+	/** The Pet Keeper: only the animals, on the pets, with the kinds to adopt. */
+	static final String KEEPER = "keeper";
+
 	static void send(ServerPlayer player, Settlement here) {
+		send(player, here, ITEM);
+	}
+
+	static void send(ServerPlayer player, Settlement here, String mode) {
 		MinecraftServer server = player.level().getServer();
 		ServerLevel level = server.overworld();
 		JsonObject j = new JsonObject();
+		j.addProperty("mode", List.of(ARCHITECT, STEWARD, ITEM, KEEPER).contains(mode) ? mode : ITEM);
 		j.addProperty("empire", empire(server, player));
 		j.addProperty("here", here.id().toString());
 		j.addProperty("lord", player.getUUID().equals(here.owner())); // only the lord changes how his people look
@@ -92,6 +110,13 @@ final class Realm {
 					String[] p = n.getValue().split(",");
 					l.addProperty("x", Integer.parseInt(p[0]));
 					l.addProperty("z", Integer.parseInt(p[2]));
+					JsonArray path = new JsonArray();
+					for (int[] q : RoadLink.course(o, n.getKey().substring(RoadLink.PREFIX.length()),
+							new BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])))) {
+						path.add(q[0]);
+						path.add(q[1]);
+					}
+					l.add("path", path);
 					links.add(l);
 				}
 			}
@@ -115,7 +140,39 @@ final class Realm {
 			}
 		}
 		WorldMap.refresh(level, here.heart(), 7);
-		j.add("map", WorldMap.layer(server, minX - 320, minZ - 320, maxX + 320, maxZ + 320));
+		// the land only around each place (user, 2026-12-14: castles can lie very far apart): one piece per group of
+		// places close together, the rest of the realm stays dark with the roads drawn over it
+		List<int[]> boxes = new ArrayList<>();
+		List<int[]> spots = new ArrayList<>();
+		spots.add(new int[] {(int) player.getX(), (int) player.getZ()});
+		for (JsonArray list : List.of(settlements, villages)) {
+			for (com.google.gson.JsonElement e : list) {
+				spots.add(new int[] {e.getAsJsonObject().get("x").getAsInt(), e.getAsJsonObject().get("z").getAsInt()});
+			}
+		}
+		for (int[] p : spots) {
+			boxes.add(new int[] {p[0] - LAND_AROUND, p[1] - LAND_AROUND, p[0] + LAND_AROUND, p[1] + LAND_AROUND});
+		}
+		for (boolean merged = true; merged; ) { // boxes that overlap become one, while it stays at full detail
+			merged = false;
+			for (int i = 0; i < boxes.size() && !merged; i++) {
+				for (int k = i + 1; k < boxes.size() && !merged; k++) {
+					int[] p = boxes.get(i), q = boxes.get(k);
+					int[] u = {Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[2], q[2]), Math.max(p[3], q[3])};
+					boolean overlap = p[0] <= q[2] && q[0] <= p[2] && p[1] <= q[3] && q[1] <= p[3];
+					if (overlap && Math.max(u[2] - u[0], u[3] - u[1]) <= LAND_MAX) {
+						boxes.set(i, u);
+						boxes.remove(k);
+						merged = true;
+					}
+				}
+			}
+		}
+		JsonArray lands = new JsonArray();
+		for (int[] b : boxes) {
+			lands.add(WorldMap.layer(server, b[0], b[1], b[2], b[3], true));
+		}
+		j.add("lands", lands);
 		// buildings of this settlement
 		JsonArray buildings = new JsonArray();
 		String last = here.names().getOrDefault("last_built", "");
@@ -127,8 +184,13 @@ final class Realm {
 			}
 			// the building's own plot, not the box around everything its templates touch (user, 2026-11-25: the side gates'
 			// and the citadel's areas covered half the town)
-			int[] plot = Settlement.MAIN.equals(track) ? io.github.sotadevop.kingdomquest.building.Layout.keep()
-					: io.github.sotadevop.kingdomquest.building.Layout.plot(track);
+			// the walls and roof the building plan records (user, 2026-12-14: the brewery's and the jail's borders stood a
+			// block out, around their steps and yards); the plot for yards and fields
+			int[] plot = io.github.sotadevop.kingdomquest.building.Layout.outline(here.style(), step.building());
+			if (plot == null) {
+				plot = Settlement.MAIN.equals(track) ? io.github.sotadevop.kingdomquest.building.Layout.keep()
+						: io.github.sotadevop.kingdomquest.building.Layout.plot(track);
+			}
 			if (plot != null && !Progression.DOCK.equals(track)) {
 				net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[here.rotation()];
 				BlockPos a = here.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, plot[0], 0, plot[1]));
@@ -156,14 +218,36 @@ final class Realm {
 		int bz1 = here.heart().getZ() + 40;
 		for (com.google.gson.JsonElement e : buildings) {
 			JsonObject b = e.getAsJsonObject();
+			String tr = b.get("track").getAsString();
+			if (tr.equals(Progression.ROADS) || tr.equals(Progression.LAMPS)) {
+				continue; // roads may run to other kingdoms: the site is the buildings
+			}
 			bx0 = Math.min(bx0, b.get("x0").getAsInt());
 			bz0 = Math.min(bz0, b.get("z0").getAsInt());
 			bx1 = Math.max(bx1, b.get("x1").getAsInt());
 			bz1 = Math.max(bz1, b.get("z1").getAsInt());
 		}
-		int cxm = (bx0 + bx1) / 2;
-		int czm = (bz0 + bz1) / 2;
-		j.add("plan", WorldMap.plan(level, Math.max(bx0 - 12, cxm - 99), Math.max(bz0 - 12, czm - 99), Math.min(bx1 + 12, cxm + 99), Math.min(bz1 + 12, czm + 99)));
+		// the wall ring, even before it is built: the land up to 64 blocks past it is part of the castle's picture
+		{
+			int[] w = io.github.sotadevop.kingdomquest.building.Layout.wall(Settlements.round(here)); // x0, x1, z0, z1
+			net.minecraft.world.level.block.Rotation r = net.minecraft.world.level.block.Rotation.values()[here.rotation()];
+			BlockPos a = here.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, w[0], 0, w[2]));
+			BlockPos c = here.heart().offset(io.github.sotadevop.kingdomquest.building.Layout.rel(r, w[1], 0, w[3]));
+			bx0 = Math.min(bx0, Math.min(a.getX(), c.getX()));
+			bz0 = Math.min(bz0, Math.min(a.getZ(), c.getZ()));
+			bx1 = Math.max(bx1, Math.max(a.getX(), c.getX()));
+			bz1 = Math.max(bz1, Math.max(a.getZ(), c.getZ()));
+		}
+		// the castle itself (walls, buildings, camps): the Buildings tab dims the land around it (user, 2026-12-14)
+		JsonObject site = new JsonObject();
+		site.addProperty("x0", bx0 - 4);
+		site.addProperty("z0", bz0 - 4);
+		site.addProperty("x1", bx1 + 4);
+		site.addProperty("z1", bz1 + 4);
+		j.add("site", site);
+		// the whole site, castle and camps, block by block, and 64 blocks around it (user, 2026-12-13: no more
+		// 200-block cut-out; 2026-12-14: sharp to 64 past the walls, the land beyond drawn smooth)
+		j.add("plan", WorldMap.plan(level, bx0 - PLAN_AROUND, bz0 - PLAN_AROUND, bx1 + PLAN_AROUND, bz1 + PLAN_AROUND, player.blockPosition()));
 		// people and animals around it
 		JsonArray people = new JsonArray();
 		JsonArray animals = new JsonArray();
@@ -172,8 +256,8 @@ final class Realm {
 		for (KingdomNpc npc : level.getEntitiesOfClass(KingdomNpc.class, box, Entity::isAlive)) {
 			String role = People.role(npc);
 			boolean ours = role.contains(id) || player.getUUID().equals(npc.lord()) && !npc.role().equals("raider");
-			if (!ours || role.startsWith("raider")) {
-				continue;
+			if (!ours || role.startsWith("raider") || Guild.isAlly(npc)) {
+				continue; // his guild fighters are under "My guard"
 			}
 			JsonObject e = new JsonObject();
 			e.addProperty("uuid", npc.getUUID().toString());
@@ -192,7 +276,7 @@ final class Realm {
 		for (Mob m : level.getEntitiesOfClass(Mob.class, box, e -> e.isAlive() && !(e instanceof KingdomNpc))) {
 			String role = People.role(m);
 			boolean tamedHere = m instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame() && t.isOwnedBy(player);
-			if (!role.contains(id) && !tamedHere) {
+			if (!role.contains(id) && !tamedHere || role.startsWith("pet|")) {
 				continue;
 			}
 			JsonObject e = new JsonObject();
@@ -202,10 +286,30 @@ final class Realm {
 			e.addProperty("x", m.getBlockX());
 			e.addProperty("y", m.getBlockY());
 			e.addProperty("z", m.getBlockZ());
+			// the looks he can pick (user, 2026-12-13: "a brown horse named Rolli"): per part, how many and which now
+			JsonArray looks = new JsonArray();
+			for (AnimalLooks.Part part : AnimalLooks.parts(m)) {
+				JsonObject l = new JsonObject();
+				l.addProperty("part", part.id());
+				l.addProperty("now", part.index(m));
+				looks.add(l);
+			}
+			e.add("looks", looks);
 			animals.add(e);
 		}
+		// grouped by kind, A to Z within it, whatever they are named (user, 2026-12-13)
+		List<JsonObject> sorted = new java.util.ArrayList<>();
+		animals.forEach(e -> sorted.add(e.getAsJsonObject()));
+		sorted.sort(java.util.Comparator.<JsonObject, String>comparing(o -> o.get("type").getAsString())
+				.thenComparing(o -> o.get("name").getAsString(), String.CASE_INSENSITIVE_ORDER));
+		animals = new JsonArray();
+		sorted.forEach(animals::add);
 		j.add("people", people);
 		j.add("animals", animals);
+		// his pets, apart from the castle's animals (user, 2026-12-13); the Pet Keeper also lists the kinds to adopt
+		j.add("pets", Pets.list(server, here, true)); // the screen shows the kinds to adopt only at the Pet Keeper
+		j.add("guard", Guild.list(player));
+		j.addProperty("pets_level", here.level(Progression.KENNEL));
 		ServerPlayNetworking.send(player, new RealmPayload(j.toString()));
 	}
 
@@ -323,8 +427,15 @@ final class Realm {
 		MinecraftServer server = player.level().getServer();
 		String[] a = action.split("\\|", 4);
 		switch (a[0]) {
-			case "realm_travel" -> travel(player, a.length > 1 ? a[1] : "");
-			case "realm_visit" -> KingdomMap.visit(player, here, a.length > 1 ? a[1] : "");
+			// a teleport closes the window: it is not sent again afterwards (user, 2026-12-14: the map stayed open)
+			case "realm_travel" -> {
+				travel(player, a.length > 1 ? a[1] : "");
+				return;
+			}
+			case "realm_visit" -> {
+				KingdomMap.visit(player, here, a.length > 1 ? a[1] : "");
+				return;
+			}
 			case "realm_goto" -> {
 				// to one of his people or animals (user, 2026-11-26): beside them, where one can stand
 				Entity e = a.length > 1 ? server.overworld().getEntity(UUID.fromString(a[1])) : null;
@@ -366,7 +477,13 @@ final class Realm {
 					}
 				}
 			}
-			case "realm_find" -> findVillages(server, player);
+			case "realm_find" -> findVillages(server, player, here);
+			case "realm_focus" -> {
+				// the castle selector (user, 2026-12-14): the map and the castle's tabs show the castle picked
+				Settlement target = byId(server, player, a.length > 1 ? a[1] : "");
+				send(player, target == null ? here : target);
+				return;
+			}
 			case "realm_link" -> {
 				Settlement from = byId(server, player, a.length > 1 ? a[1] : "");
 				String to = a.length > 2 ? a[2] : "";
@@ -397,13 +514,79 @@ final class Realm {
 				if (e instanceof KingdomNpc npc && player.getUUID().equals(here.owner()) && (!own || server.isSingleplayer())
 						&& (player.getUUID().equals(npc.lord()) || People.role(npc).contains(here.id().toString()))) {
 					npc.setSkin(skin);
+					if (!People.role(npc).isEmpty()) {
+						// his own choice: the faces kept apart for the steward and the architect leave it alone
+						Settlements.putState(server, here.withName("npcskin|" + People.role(npc), "1"));
+					}
+				}
+			}
+			case "realm_pet" -> {
+				// a pet: "realm_pet|adopt|kind", call, home, armour, go; "realm_pet|look|kind|part|choice"
+				String[] p = action.split("\\|");
+				if (p.length < 3) {
+					break;
+				}
+				switch (p[1]) {
+					case "look" -> {
+						if (p.length >= 5) {
+							try {
+								Pets.look(player, here, p[2], p[3], Integer.parseInt(p[4]));
+							} catch (NumberFormatException ex) {
+								break;
+							}
+						}
+					}
+					case "go" -> {
+						Pets.visit(player, here, p[2]);
+						return; // the screen is closed
+					}
+					default -> Pets.act(player, here, p[1], p[2]);
+				}
+			}
+			case "realm_guard" -> {
+				// one of his guild fighters: "realm_guard|call|sword", home, go
+				String[] p = action.split("\\|");
+				if (p.length < 3 || !List.of(Guild.ROLES).contains(p[2])) {
+					break;
+				}
+				switch (p[1]) {
+					case "call" -> Guild.call(player, p[2]);
+					case "home" -> Guild.dismiss(player, p[2]);
+					case "go" -> {
+						Guild.visit(player, p[2]);
+						return;
+					}
+					default -> {
+					}
+				}
+			}
+			case "realm_look" -> {
+				// an animal's vanilla look (user, 2026-12-13); a's: uuid, part, choice
+				if (a.length < 4 || !player.getUUID().equals(here.owner())) {
+					break;
+				}
+				Entity e;
+				try {
+					e = server.overworld().getEntity(UUID.fromString(a[1]));
+				} catch (IllegalArgumentException ex) {
+					break;
+				}
+				boolean ours = e != null && (People.role(e).contains(here.id().toString())
+						|| e instanceof net.minecraft.world.entity.TamableAnimal t && t.isOwnedBy(player));
+				AnimalLooks.Part part = ours ? AnimalLooks.part(e, a[2]) : null;
+				if (part != null) {
+					try {
+						AnimalLooks.apply(e, part, Integer.parseInt(a[3]));
+					} catch (NumberFormatException ex) {
+						break;
+					}
 				}
 			}
 			default -> {
 			}
 		}
 		Settlement fresh = Settlements.byHeart(server, here.heart());
-		send(player, fresh == null ? here : fresh);
+		send(player, fresh == null ? here : fresh); // the screen on display keeps its own mode
 	}
 
 	private static String clean(String s) {
@@ -420,8 +603,8 @@ final class Realm {
 		return null;
 	}
 
-	/** Looks for villages around every settlement of the realm (here and 500 blocks out in each direction). */
-	private static void findVillages(MinecraftServer server, ServerPlayer player) {
+	/** Looks for villages around the castle picked in the map (there and 500 blocks out in each direction). */
+	private static void findVillages(MinecraftServer server, ServerPlayer player, Settlement here) {
 		ServerLevel level = server.overworld();
 		List<BlockPos> known = new ArrayList<>();
 		List<Settlement> mine = owned(server, player.getUUID());
@@ -435,6 +618,9 @@ final class Realm {
 		}
 		int found = 0;
 		for (Settlement o : mine) {
+			if (!o.id().equals(here.id())) {
+				continue;
+			}
 			Settlement cur = o;
 			for (int[] d : new int[][] {{0, 0}, {500, 0}, {-500, 0}, {0, 500}, {0, -500}}) {
 				BlockPos v = level.findNearestMapStructure(StructureTags.VILLAGE, o.heart().offset(d[0], 0, d[1]), 40, false);

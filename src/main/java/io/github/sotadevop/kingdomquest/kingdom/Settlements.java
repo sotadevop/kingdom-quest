@@ -135,6 +135,8 @@ public final class Settlements {
 		MarketDay.register();
 		Realm.registerMapTable();
 		Animals.register();
+		Pets.register();
+		ServerTickEvents.END_SERVER_TICK.register(Kit::tick);
 		Tournament.register();
 		PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) ->
 				!(level instanceof ServerLevel server) || !(player instanceof ServerPlayer sp) || allowBreak(server, sp, pos));
@@ -447,9 +449,7 @@ public final class Settlements {
 			return false;
 		}
 		Settlement s = found(level, s0, data.look(), data.shape(), false);
-		if (all(server).stream().filter(o -> o.owner().equals(player.getUUID())).count() <= 1) {
-			KingdomMap.give(player); // the first kingdom: the map to carry around it
-		}
+		Kit.grant(player, Kit.MAP); // the map to carry around the realm (once: never a second one)
 		// no chat (user, 2026-12-13): one big title in the middle of the screen, one line under it
 		player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket(10, 70, 20));
 		player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(
@@ -753,6 +753,8 @@ public final class Settlements {
 				// under a moat that got shallower the old ditch is filled with earth, not left as a hollow
 				boolean under = moat.contains(column) && old.getY() < nextLow.getOrDefault(column, Integer.MIN_VALUE);
 				BlockState surface = SiteWork.surface(level, s.heart());
+				rescue(level, s, old); // what a chest held is never lost (user, 2026-12-13)
+				WorldMap.touched(old.getX(), old.getZ());
 				level.setBlock(old, under ? SiteWork.subsoil(surface) : ground ? surface : Blocks.AIR.defaultBlockState(), NO_DROPS);
 			}
 		}
@@ -788,16 +790,19 @@ public final class Settlements {
 			case "link_kingdom" -> RoadLink.connect(player, s, false);
 			case "link_village" -> RoadLink.connect(player, s, true);
 			case "repair" -> startRepair(player, s);
-			case "buy_horse" -> Animals.buyHorse(player, s);
 			case "undo_changes" -> undoChanges(player, s);
 			case "rebuild" -> startRebuild(player, s);
+			case "replace_items" -> Kit.replace(srv, player); // in Maintenance (user, 2026-12-14)
+			case "remove_castle" -> startRemoval(player, s);
 			default -> {
 				if (action.startsWith("visit|")) {
 					KingdomMap.visit(player, s, action.substring(6));
 				} else if (action.equals("chronicle")) {
 					Chronicle.send(player, s);
-				} else if (action.equals("realm")) {
-					Realm.send(player, s);
+				} else if (action.equals("realm") || action.startsWith("realm|")) {
+					// the realm as the architect (map to connect roads, buildings), the steward (map, people, animals)
+					// or the kingdom map item (all of it) shows it (user, 2026-12-13)
+					Realm.send(player, s, action.equals("realm") ? Realm.ITEM : action.substring(6));
 				} else if (action.startsWith("realm")) {
 					Realm.handle(player, s, action);
 				}
@@ -805,27 +810,75 @@ public final class Settlements {
 		}
 	}
 
-	/**
-	 * Rebuilds everything that stands, track by track, from the mod's current plans: after an update to the
-	 * buildings or the way land is shaped, an existing kingdom gets the new version. Nothing is paid again.
-	 */
+	/** "Rebuild all" from the architect's Maintenance menu (behind a confirmation). */
 	private static void startRebuild(ServerPlayer player, Settlement s) {
-		if (!s.job().isEmpty() || !s.names().getOrDefault("rebuild", "").isEmpty()) {
+		int tracks = beginRebuild(player.level().getServer(), s);
+		if (tracks < 0) {
 			player.sendOverlayMessage(Component.translatable("kingdomquest.rebuild.busy"));
 			return;
 		}
+		notice(player, Component.translatable("kingdomquest.rebuild.title"), Component.translatable("kingdomquest.rebuild.start", tracks));
+	}
+
+	/**
+	 * Rebuilds everything that stands, track by track, from the mod's current plans (user, 2026-12-13: after an update
+	 * an existing kingdom gets the new generation). First the site gets a new plan of its land ({@link Grade#replan}:
+	 * slopes, moat band, hills and plot heights by the current rules, the heart and plateau kept), then every built
+	 * track is built again at its level, nothing paid again; the land is reshaped as the builders work (the staged
+	 * shaping). What chests held is kept ({@link #rescue}). At the end the country roads and the waystations are laid
+	 * again. Returns the number of tracks queued, or -1 when the builders are busy.
+	 */
+	static int beginRebuild(MinecraftServer server, Settlement s) {
+		if (!s.job().isEmpty() || !s.names().getOrDefault("rebuild", "").isEmpty()) {
+			return -1;
+		}
+		Settlement next = s;
+		Grade.Planned plan = Grade.replan(server.overworld(), s);
+		if (plan != null && plan.heart().equals(s.heart())) {
+			for (String key : s.levels().keySet()) {
+				if (key.startsWith("lift_")) {
+					next = next.withLevel(key, 0);
+				}
+			}
+			for (Map.Entry<String, Integer> e : plan.lifts().entrySet()) {
+				if (e.getValue() != 0) {
+					next = next.withLevel("lift_" + e.getKey(), e.getValue());
+				}
+			}
+			plan.grade().adopt(server, s.id());
+			plan.grade().stage(next);
+			forgetPlans(s.id());
+		} else if (plan != null) {
+			// the heart would move: everything hangs on it, so the land keeps its old plan (only the buildings renew)
+			KingdomQuest.LOG.warn("KingdomQuest: rebuild of {} kept the old site plan (heart {} would move to {})", s.name(), s.heart(), plan.heart());
+		}
 		List<String> queue = new ArrayList<>();
 		for (String track : Progression.ORDER) {
-			if (Progression.current(s, track) != null && !track.equals(Progression.DOCK)) {
+			if (Progression.current(next, track) != null && !track.equals(Progression.DOCK)) {
 				queue.add(track);
 			}
 		}
-		putState(player.level().getServer(), s.withName("rebuild", String.join(",", queue)));
-		player.sendSystemMessage(Component.translatable("kingdomquest.rebuild.start", queue.size()));
+		queue.add(REBUILD_ROADS);
+		putState(server, next.withName("rebuild", String.join(",", queue)));
+		return queue.size() - 1;
+	}
+
+	/** The last step of a rebuild: the country roads and their waystations. */
+	private static final String REBUILD_ROADS = "@roads";
+
+	/** Forgets what was worked out from a site's old plan (placements on the land, streets, moat, claims). */
+	private static void forgetPlans(UUID id) {
+		String key = id.toString();
+		FOLLOWED.keySet().removeIf(k -> k.startsWith(key));
+		PLACEMENTS.keySet().removeIf(k -> k.contains("|" + key));
+		POSTERN_FITS.keySet().removeIf(k -> k.startsWith(key));
+		CLAIMED.removeIf(k -> k.startsWith(key));
+		MOAT.remove(id);
+		StreetPlan.forget(id);
 	}
 
 	/** The next track of a running rebuild, once the builders are free. */
-	private static void rebuildTick(MinecraftServer server, Settlement s) {
+	static void rebuildTick(MinecraftServer server, Settlement s) {
 		String queue = s.names().getOrDefault("rebuild", "");
 		if (queue.isEmpty() || !s.job().isEmpty() || !server.overworld().isLoaded(s.heart())) {
 			return;
@@ -833,6 +886,17 @@ public final class Settlements {
 		int cut = queue.indexOf(',');
 		String track = cut < 0 ? queue : queue.substring(0, cut);
 		Settlement rest = s.withName("rebuild", cut < 0 ? "" : queue.substring(cut + 1));
+		if (REBUILD_ROADS.equals(track)) {
+			put(server, rest);
+			RoadLink.upgradeAll(server, rest); // the roads to the other kingdoms and villages, by the current rules
+			Settlement now = byHeart(server, rest.heart());
+			Roadside.update(server, now == null ? rest : now);
+			ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
+			if (owner != null) {
+				notice(owner, Component.translatable("kingdomquest.rebuild.title"), Component.translatable("kingdomquest.rebuild.last"));
+			}
+			return;
+		}
 		Progression.Step step = Progression.current(rest, track);
 		if (step == null || Template.get(template(rest, step.building())) == null) {
 			put(server, rest);
@@ -840,12 +904,34 @@ public final class Settlements {
 		}
 		put(server, rest);
 		start(server, rest, track, step);
-		if (cut < 0) {
-			ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
-			if (owner != null) {
-				owner.sendSystemMessage(Component.translatable("kingdomquest.rebuild.last"));
+	}
+
+	/** Per settlement: items taken out of containers the builders replaced, not yet told. */
+	private static final Map<UUID, Integer> RESCUED = new HashMap<>();
+
+	/**
+	 * Takes what a container holds out before the builders take it down or replace it (user, 2026-12-13: "keep chest
+	 * contents"): into the storehouse's store, whatever the room, like a crate the storehouse itself takes away. The
+	 * store keeps them before the storehouse is built too; the lord is told once the job is done. Returns the items.
+	 */
+	static int rescue(ServerLevel level, Settlement s, BlockPos pos) {
+		if (!(level.getBlockEntity(pos) instanceof net.minecraft.world.Container c) || c.isEmpty()) {
+			return 0;
+		}
+		Storehouse.Stock stock = Storehouse.stock(level.getServer(), s);
+		long now = level.getGameTime();
+		int n = 0;
+		for (int i = 0; i < c.getContainerSize(); i++) {
+			net.minecraft.world.item.ItemStack st = c.getItem(i);
+			if (!st.isEmpty()) {
+				stock.force(st, st.getCount(), now);
+				n += st.getCount();
 			}
 		}
+		c.clearContent();
+		stock.save(level.getServer(), s);
+		RESCUED.merge(s.id(), n, Integer::sum);
+		return n;
 	}
 
 	/** Per job: how many of the lord's changes the new plan replaced (told when the job is done). */
@@ -905,6 +991,7 @@ public final class Settlements {
 	/** Blocks of all built levels that are missing or wrong in the world (attacks, griefing). Doors etc. count by type. */
 	static List<Template.Placement> damaged(ServerLevel level, Settlement s) {
 		List<Template.Placement> out = new ArrayList<>();
+		List<Template.Placement> hanging = new ArrayList<>(); // missing, and what they hang on is missing too
 		Set<Long> unfixable = new HashSet<>(UNFIXABLE.getOrDefault(s.id(), Set.of()));
 		unfixable.addAll(LordChanges.of(level.getServer(), s).keySet()); // the lord's own changes are not damage
 		for (String track : Progression.ORDER) {
@@ -926,8 +1013,87 @@ public final class Settlements {
 				if (!mine.contains(pos.asLong()) || Drawbridge.moving(s, pos) || unfixable.contains(pos.asLong())) {
 					continue;
 				}
-				if (missing(level.getBlockState(pos), p.state()) && lasting(level, pos, p.state())) {
-					out.add(new Template.Placement(p.offset(), p.state(), p.segment(), p.anchor()));
+				if (missing(level.getBlockState(pos), p.state())) {
+					if (lasting(level, pos, p.state())) {
+						out.add(new Template.Placement(p.offset(), p.state(), p.segment(), p.anchor()));
+					} else if (attached(p.state())) {
+						hanging.add(new Template.Placement(p.offset(), p.state(), p.segment(), p.anchor()));
+					}
+				}
+			}
+		}
+		// a ladder or torch whose wall was blown away with it holds again once the wall is back (field test 2026-12-14:
+		// the ladder was left out because, looked at before the repair, it had nothing to hang on)
+		if (!hanging.isEmpty()) {
+			Set<Long> coming = new HashSet<>();
+			for (Template.Placement p : out) {
+				coming.add(s.heart().offset(p.offset()).asLong());
+			}
+			for (Template.Placement p : hanging) {
+				BlockPos pos = s.heart().offset(p.offset());
+				for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+					if (coming.contains(pos.relative(d).asLong())) {
+						out.add(p);
+						break;
+					}
+				}
+			}
+		}
+		out.addAll(0, groundDamage(level, s, unfixable));
+		return out;
+	}
+
+	/** How deep a crater in the shaped ground is filled again (a creeper's blast reaches about four blocks down). */
+	private static final int CRATER_DEPTH = 6;
+
+	/**
+	 * Craters in the ground the land shaping made (user, 2026-12-14: after a creeper only the house was repaired, not
+	 * the grass and the ground around it). A shaped column whose planned top is air was blown open: it is filled from
+	 * the bottom of the hole up to its planned top with the site's ground, grass (or the region's surface) on top.
+	 * Blocks the builders placed (floors, roads, cellars, the moat) are left to their own plan above; what the lord
+	 * dug himself, his plot, liquids and loose plants are never touched, and only loaded land is looked at.
+	 */
+	static List<Template.Placement> groundDamage(ServerLevel level, Settlement s, Set<Long> unfixable) {
+		MinecraftServer srv = level.getServer();
+		Grade g = Grade.of(srv, s);
+		if (g == null) {
+			return List.of();
+		}
+		Set<Long> allBuilt = new HashSet<>();
+		s.built().values().forEach(allBuilt::addAll);
+		BlockState surface = SiteWork.surface(level, s.heart());
+		BlockState under = SiteWork.subsoil(surface);
+		List<Template.Placement> out = new ArrayList<>();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		for (int x = g.x0; x < g.x0 + g.w; x++) {
+			for (int z = g.z0; z < g.z0 + g.d; z++) {
+				int t = g.repairTop(x, z);
+				// a built block at the top (a road laid into the ground) is its plan's to repair; the ground under it is ours
+				if (t == Integer.MIN_VALUE || !level.isLoaded(pos.set(x, t, z)) || !level.getBlockState(pos).isAir()
+						|| unfixable.contains(pos.asLong()) || LordPlot.protects(s, pos)) {
+					continue;
+				}
+				int bottom = t;
+				while (bottom > t - CRATER_DEPTH && level.getBlockState(pos.set(x, bottom - 1, z)).isAir() && !unfixable.contains(pos.asLong())) {
+					bottom--;
+				}
+				// a crater ends on natural ground or in a cave; where a building's own floor or dug space lies under
+				// it (a camp or a yard set lower than the land plan), it is no damage (field test 2026-12-14: ~900
+				// such blocks on every undamaged kingdom)
+				BlockPos floor = new BlockPos(x, bottom - 1, z);
+				if (level.getBlockState(floor).isAir()) {
+					continue; // deeper than any blast: the moat, a ditch or a shaft dug on purpose (field test 2026-12-14: ~300 blocks)
+				}
+				if (allBuilt.contains(floor.asLong())) {
+					continue; // a cellar, the moat or a camp's yard dug below the land plan: theirs, not a crater
+				}
+				for (int y = bottom; y <= t; y++) {
+					long key = BlockPos.asLong(x, y, z);
+					if (allBuilt.contains(key) || unfixable.contains(key)) {
+						continue;
+					}
+					BlockPos off = new BlockPos(x - s.heart().getX(), y - s.heart().getY(), z - s.heart().getZ());
+					out.add(new Template.Placement(off, y == t ? surface : under, -1, new BlockPos(off.getX(), 0, off.getZ())));
 				}
 			}
 		}
@@ -968,6 +1134,17 @@ public final class Settlements {
 			return st.setValue(half, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER).canSurvive(level, pos.below());
 		}
 		return st.canSurvive(level, pos);
+	}
+
+	/** Repairs all damage at once, in the repair's order (the field test's blast check). Returns the blocks set. */
+	static int repairNow(ServerLevel level, Settlement s) {
+		List<Template.Placement> list = new ArrayList<>(damaged(level, s));
+		list.sort(java.util.Comparator.comparingInt((Template.Placement p) -> attached(p.state()) ? 1 : 0));
+		for (Template.Placement p : list) {
+			BlockPos pos = s.heart().offset(p.offset());
+			level.setBlock(pos, neighbourShaped(p.state(), level, pos), NO_DROPS);
+		}
+		return list.size();
 	}
 
 	private static void startRepair(ServerPlayer player, Settlement s) {
@@ -1129,7 +1306,7 @@ public final class Settlements {
 		put(server, after);
 		recolorPeople(level, after);
 		player.sendOverlayMessage(Component.translatable("kingdomquest.recolored", s.name()));
-		sendInfo(player, after);
+		sendInfo(player, after, true); // the colour is the steward's: his window comes back, not the architect's (user, 2026-12-14)
 	}
 
 	/**
@@ -1256,6 +1433,78 @@ public final class Settlements {
 	}
 
 	/** Removes the player's settlement and every block its builders placed. */
+	/** Name flag of a castle being removed: its land is returning to nature, then it is gone (user, 2026-12-14). */
+	static final String REMOVING = "removing";
+
+	/**
+	 * "Remove castle" from the architect's Maintenance (behind a warning): its people, animals and every block the
+	 * builders placed go at once; the land then goes back to its old heights as natural ground, section by section,
+	 * and when that is done the castle is forgotten. The last castle also takes the kingdom's items. Roads to other
+	 * places stay (they may lead between other castles and villages).
+	 */
+	private static void startRemoval(ServerPlayer player, Settlement s) {
+		MinecraftServer server = player.level().getServer();
+		if (!s.job().isEmpty() || s.names().containsKey(REMOVING)) {
+			player.sendOverlayMessage(Component.translatable("kingdomquest.maintenance.busy"));
+			return;
+		}
+		beginRemoval(server, s);
+		boolean last = all(server).stream().noneMatch(o -> o.owner().equals(player.getUUID()) && !o.names().containsKey(REMOVING));
+		if (last) {
+			Kit.takeAll(player);
+		}
+		People.say(player, "Architect", "It is done, my lord. The land of " + s.name() + " goes back to nature.");
+	}
+
+	/** The castle's people and blocks go now; its land is set to go back to nature (see {@link #removalTick}). */
+	static Settlement beginRemoval(MinecraftServer server, Settlement s) {
+		ServerLevel level = server.overworld();
+		People.removeAll(level, s);
+		Settlement next = s.withName(REMOVING, "1").withJob("", "", 0);
+		for (Map.Entry<String, List<Long>> e : s.built().entrySet()) {
+			for (long pos : e.getValue()) {
+				if (level.isLoaded(BlockPos.of(pos))) {
+					level.setBlock(BlockPos.of(pos), Blocks.AIR.defaultBlockState(), NO_DROPS);
+				}
+			}
+			next = next.withBuilt(e.getKey(), List.of());
+		}
+		for (String key : s.levels().keySet()) {
+			next = next.withLevel(key, 0);
+		}
+		level.setBlock(s.heart(), Blocks.AIR.defaultBlockState(), NO_DROPS);
+		REPAIRS.remove(s.id());
+		REPAIR_AT.remove(s.id());
+		forgetPlans(s.id());
+		Grade g = Grade.of(server, s);
+		if (g != null) {
+			g.returnToNature(level);
+			g.save(server, s.id());
+		}
+		putState(server, next);
+		return next;
+	}
+
+	/** A castle being removed: only its land is worked; once it is natural again, the castle is forgotten. */
+	static boolean removalTick(MinecraftServer server, Settlement s) {
+		if (!s.names().containsKey(REMOVING)) {
+			return false;
+		}
+		Grade.work(server, s);
+		Grade g = Grade.of(server, s);
+		if (g == null || g.complete()) {
+			List<Settlement> rest = new ArrayList<>(all(server));
+			rest.removeIf(o -> o.id().equals(s.id()));
+			server.overworld().setAttached(DATA, List.copyOf(rest));
+			Grade.forget(server, s.id());
+			ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
+			if (owner != null) {
+				owner.sendOverlayMessage(Component.translatable("kingdomquest.remove.done", s.name()));
+			}
+		}
+		return true;
+	}
+
 	public static boolean testReset(ServerPlayer player) {
 		MinecraftServer server = player.level().getServer();
 		Settlement s = nearestOwned(player);
@@ -2632,6 +2881,9 @@ public final class Settlements {
 		boolean people = server.getTickCount() % 200 == 0;
 		KingdomAdvancements.tick(server, new ArrayList<>(all(server)));
 		for (Settlement s : all(server)) {
+			if (removalTick(server, s)) {
+				continue;
+			}
 			if (people && s.level(Progression.DOCK) > 0 && s.level("dock_set") == 0 && s.job().isEmpty() && server.overworld().isLoaded(s.heart())) {
 				removeStrayDock(server, s);
 				continue; // the settlement changed: the rest runs on the next tick with the new state
@@ -2664,7 +2916,6 @@ public final class Settlements {
 			}
 			if (server.getTickCount() % 1200 == 0) {
 				Defense.guards(server.overworld(), s);
-				Collections.pets(server, s);
 				Collections.trophies(server, s);
 				Collections.lair(server, s);
 				Companion.tick(server);
@@ -2840,7 +3091,11 @@ public final class Settlements {
 					SiteWork.openSky(level, pos, allBuilt); // nothing stays over the ditch: no earth, no trees, no overhang
 				}
 				if (!level.getBlockState(pos).equals(state)) {
+					if (!level.getBlockState(pos).is(state.getBlock())) {
+						rescue(level, s, pos); // a chest the new plan replaces hands its contents to the store
+					}
 					level.setBlock(pos, state, NO_DROPS);
+					WorldMap.touched(pos.getX(), pos.getZ()); // the realm's plan is drawn again here
 					if (!state.getCollisionShape(level, pos).isEmpty()) {
 						pushOut(level, pos);
 					}
@@ -2871,6 +3126,10 @@ public final class Settlements {
 			if (gone != null && lord != null) {
 				People.say(lord, "Architect", "The new plan needed " + gone + (gone == 1 ? " spot" : " spots")
 						+ " you had changed. The rest of your changes stay as you made them.");
+			}
+			Integer kept = RESCUED.remove(s.id());
+			if (kept != null && lord != null) {
+				notice(lord, Component.translatable("kingdomquest.rescued.title"), Component.translatable("kingdomquest.rescued.text", kept));
 			}
 			if (Progression.DOCK.equals(s.jobTrack())) {
 				// the pier's posts go down to the bed, however deep the water is here
@@ -2945,12 +3204,8 @@ public final class Settlements {
 			if (Progression.GUILD.equals(s.jobTrack()) && done.level(Progression.GUILD) == 1) {
 				// the guild's first fighter is called with a goat horn: the lord gets one (user, 2026-11-26)
 				ServerPlayer o = server.getPlayerList().getPlayer(s.owner());
-				if (o != null && !o.getInventory().hasAnyOf(java.util.Set.of(net.minecraft.world.item.Items.GOAT_HORN))) {
-					net.minecraft.world.item.ItemStack horn = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GOAT_HORN);
-					if (!o.getInventory().add(horn)) {
-						o.level().addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(o.level(), o.getX(), o.getY(), o.getZ(), horn));
-					}
-					tell(o, Component.translatable("kingdomquest.horn.given").withStyle(net.minecraft.ChatFormatting.GOLD));
+				if (o != null) {
+					Kit.grant(o, Kit.HORN);
 				}
 			}
 			if (Progression.ROADS.equals(s.jobTrack()) && done.level(Progression.ROADS) == 3) {

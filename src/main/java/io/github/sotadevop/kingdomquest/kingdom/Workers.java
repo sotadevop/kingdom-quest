@@ -25,11 +25,13 @@ final class Workers {
 	}
 
 	static final List<Spec> SPECS = List.of(
-			new Spec("main", 4, "Steward", "writable_book", 9, 8, ""),
+			new Spec("main", 1, "Steward", "writable_book", 9, 8, ""), // from the founding (user, 2026-12-13)
 			new Spec("main", 9, "Warchief", "iron_sword", 12, 64, ""),
 			new Spec("farm", 1, "Farmer", "iron_hoe", 26, 11, "The fields are growing well. The harvest goes to the storehouse."),
 			new Spec("farm", 2, "Shepherd", "shears", 39, 11, "The sheep are fat and happy. Wool, eggs and meat for the storehouse."),
 			new Spec("stables", 1, "Stable Hand", "lead", 47, 25, "The horses are brushed and fed, my lord."),
+			// adopt pets here and see to them (user, 2026-12-13)
+			new Spec(Progression.KENNEL, 1, "Pet Keeper", "lead", 52, 15, "Every animal here has a warm bed and a full bowl. Which one would you like?"),
 			new Spec("apiary", 1, "Beekeeper", "glass_bottle", 52, 11, "Mind the bees! The honey goes to the storehouse."),
 			new Spec("smith", 1, "Blacksmith", "iron_ingot", -12, 9, "Iron in, steel out. Fresh ingots go to the storehouse."),
 			new Spec("wood", 1, "Lumberjack", "iron_axe", -29, 20, "Plenty of logs stacked and ready."),
@@ -61,8 +63,14 @@ final class Workers {
 			new Spec("quarry", 1, "Quarryman", "stone_pickaxe", -250, 27, "Good stone, my lord. The walls will stand a thousand years."),
 			new Spec("lumbercamp", 1, "Forester", "iron_axe", 265, 26, "For every tree we fell, we plant two."),
 			new Spec("minecamp", 1, "Prospector", "iron_pickaxe", -48, -225, "The seams run deep here. Mind the shaft."),
+			// behind the lectern, facing the pews (user, 2026-12-14: "a priest preaching in front of the podium")
+			new Spec(Progression.CHURCH, 1, "Priest", "book", 0, 0, "Peace be with you, my lord. All are welcome in this house."),
 			new Spec(Progression.TOWNHALL, 1, "Chronicler", "writable_book", 55, 8, "Every deed of the realm goes into my book. Shall I read to you?"));
 
+
+	/** The scholars' faces (skin variants) kept for the steward and the priest; the architect has 0 and 1. */
+	static final int STEWARD_FACE = 3;
+	static final int PRIEST_FACE = 2;
 
 	private Workers() {
 	}
@@ -78,8 +86,34 @@ final class Workers {
 		if (spec.track().equals(Progression.STOREHOUSE) && Storehouse.keeperPost(s) != null) {
 			return Storehouse.keeperPost(s);
 		}
+		if (spec.track().equals(Progression.CHURCH) && pulpit(s) != null) {
+			return pulpit(s);
+		}
 		return io.github.sotadevop.kingdomquest.building.Layout.at(s.heart(), Rotation.values()[s.rotation()], spec.track(), spec.x(),
 				Settlements.liftAt(s, spec.track(), spec.x(), spec.z()), spec.z()).offset(Settlements.outpostShift(s, spec.track()));
+	}
+
+	private static final java.util.Map<String, BlockPos> PULPITS = new java.util.HashMap<>();
+
+	/**
+	 * Where the priest stands: behind the church's lectern, on the side away from its book, so he faces the pews.
+	 * Found in the church's own plan (any region, any level); null before the church stands.
+	 */
+	static BlockPos pulpit(Settlement s) {
+		Progression.Step step = Progression.current(s, Progression.CHURCH);
+		if (step == null) {
+			return null;
+		}
+		String job = Settlements.template(s, step.building());
+		return PULPITS.computeIfAbsent(s.id() + "|" + job + "|" + s.heart().asLong() + "|" + s.rotation(), k -> {
+			for (io.github.sotadevop.kingdomquest.building.Template.Placement p : Settlements.placements(s, job)) {
+				if (p.state().is(net.minecraft.world.level.block.Blocks.LECTERN)) {
+					net.minecraft.core.Direction f = p.state().getValue(net.minecraft.world.level.block.LecternBlock.FACING);
+					return s.heart().offset(p.offset()).relative(f.getOpposite());
+				}
+			}
+			return null;
+		});
 	}
 
 	/**
@@ -120,7 +154,10 @@ final class Workers {
 		int region = io.github.sotadevop.kingdomquest.npc.Folk.region(s.style());
 		int outfit = io.github.sotadevop.kingdomquest.npc.Folk.outfit(job);
 		boolean female = io.github.sotadevop.kingdomquest.npc.Folk.female(outfit);
-		npc.setSkin(io.github.sotadevop.kingdomquest.npc.Folk.skin(region, outfit, seed >>> 3));
+		// the scholars' four faces: the architect has 0-1 (see People.spawn), the priest 2 (the black robe), the steward
+		// 3, so the three never look alike (user, 2026-12-14)
+		npc.setSkin(io.github.sotadevop.kingdomquest.npc.Folk.skin(region, outfit,
+				job.equals("Steward") ? STEWARD_FACE : job.equals("Priest") ? PRIEST_FACE : seed >>> 3));
 		String own = s.names().get("npcname|" + tag); // a name the lord gave him
 		String name = own != null ? own : io.github.sotadevop.kingdomquest.npc.Folk.name(region, female, seed >>> 7, used);
 		used.add(name);
@@ -283,6 +320,13 @@ final class Workers {
 					|| !io.github.sotadevop.kingdomquest.npc.Folk.generated(KingdomNpc.skinBase(npc.skin()))) {
 				dress(npc, s, tag, spec.name(), People.namesInUse(level, s)); // workers from before regional people
 			}
+			if (spec.name().equals("Steward")) {
+				int base = KingdomNpc.skinBase(npc.skin());
+				int face = Math.floorMod(base - io.github.sotadevop.kingdomquest.npc.Folk.FIRST, io.github.sotadevop.kingdomquest.npc.Folk.VARIANTS);
+				if (io.github.sotadevop.kingdomquest.npc.Folk.generated(base) && face != STEWARD_FACE && !s.names().containsKey("npcskin|" + tag)) {
+					npc.setSkin(npc.skin() - face + STEWARD_FACE); // a steward from before: off the architect's and priest's faces
+				}
+			}
 			keep(level, npc, spot);
 		}
 		// the housewives: one in each of the first town houses with a bed
@@ -337,9 +381,8 @@ final class Workers {
 				}
 				int broken = Settlements.damaged(lvl, s).size();
 				if (broken > 0) {
-					People.say(player, name, broken + " blocks of our buildings are damaged. Order the repair in the book.");
+					People.say(player, name, broken + " blocks of our buildings are damaged. The architect can repair them.");
 				}
-				Settlements.stewardAdvice(player, s);
 				if (s.owner().equals(player.getUUID())) {
 					// the steward runs the kingdom, the architect builds it (user, 2026-11-26): he opens the administration
 					Settlements.sendInfo(player, s, true);
@@ -348,6 +391,13 @@ final class Workers {
 				People.say(player, name, Defense.status(player.level().getServer(), s));
 			}
 			return true;
+		}
+		if (name.equals("Pet Keeper")) {
+			Settlement s = Settlements.nearestOwned(player);
+			if (s != null && s.owner().equals(player.getUUID())) {
+				Realm.send(player, s, Realm.KEEPER); // the pets to adopt and his own (no chat line: the window says it)
+				return true;
+			}
 		}
 		for (Spec spec : SPECS) {
 			if (spec.name().equals(name)) {

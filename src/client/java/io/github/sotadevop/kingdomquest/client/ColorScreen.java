@@ -43,7 +43,7 @@ public class ColorScreen extends Screen {
 		this.top = (this.height - H) / 2;
 		this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> {
 			ClientPlayNetworking.send(new RecolorPayload(this.heart, this.color));
-			this.onClose();
+			this.onClose(); // back to the steward (user, 2026-12-13)
 		}).bounds(this.left + W - 8 - 60, this.top + H - 26, 60, 18).build());
 		this.addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> this.minecraft.setScreenAndShow(this.parent))
 				.bounds(this.left + 8, this.top + H - 26, 60, 18).build());
@@ -91,5 +91,14 @@ public class ColorScreen extends Screen {
 	@Override
 	public boolean isPauseScreen() {
 		return false;
+	}
+
+	@Override
+	public void onClose() {
+		if (this.parent != null && this.minecraft != null) {
+			this.minecraft.setScreenAndShow(this.parent);
+		} else {
+			super.onClose();
+		}
 	}
 }

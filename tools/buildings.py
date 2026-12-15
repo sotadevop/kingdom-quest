@@ -2390,12 +2390,90 @@ def window_cells(posts, skip=None):
     return cells
 
 
+# The halls built into each template, so the mod knows a building's real front door (user, 2026-12-14: teleports
+# landed at the tavern's back door): the template's blocks -> (those blocks, [(area, x0, z0, x1, z1, door side)]).
+# The blocks are kept with their entry, so a dict that is gone can't hand its id to another one.
+HALL_DOORS = {}
+
+
+def note_hall(b, x0, z0, x1, z1, door):
+    entry = HALL_DOORS.setdefault(id(b.b), (b.b, []))
+    if entry[0] is b.b:
+        entry[1].append(((x1 - x0) * (z1 - z0), x0, z0, x1, z1, door))
+
+
+# the main track's templates from the first tent to the citadel
+MAIN_ORDER = ("tent_1", "tent_2", "tent_3", "hamlet_1", "hamlet_2", "hamlet_3", "village_1", "town_1", "castle_1", "castle_2", "citadel_1")
+
+
+# Thin things that don't make a building's outline as seen from above
+NOT_OUTLINE = ("fence", "lantern", "torch", "sign", "banner", "flower", "carpet", "trapdoor", "button", "pressure_plate", "rail",
+               "chain", "bell", "candle", "pot", "_wall", "leaves", "grass", "fern", "bush", "sapling", "door", "pane", "bars",
+               "ladder", "vine", "head", "skull", "campfire", "scaffold", "lever", "air", "tripwire", "rod", "web")
+
+
+def front_and_outline(style, name, blocks, before=None):
+    """Where the building is entered and what it covers, in this file's frame: ([door x, z, outward x, z] or None,
+    [x0, z0, x1, z1] or None). The door is the biggest hall's (the street door every hall has); without a hall, the
+    door whose outside is open sky, nearest the heart. The outline is what stands from 3 blocks up (walls and roof,
+    not the steps, paths and fences around it); a yard or field whose outline covers under 40% of its plot keeps the
+    plot. For the main track only the keep counts (north of the square, as in write_layout), not the town around it.
+    {before}: the front of the level below; while its door is still there, it stays the front (the inn's third level
+    puts an oriel over its street door, which must not make the back door the way in)."""
+    main = track_of(name) == "main"
+    houses = HOUSE_RECTS.get(style, []) if main else []
+
+    def house(x, z):
+        return (main and z >= HEART[2] - 2) or any(r[0] <= x <= r[2] and r[1] <= z <= r[3] for r in houses)
+    front = None
+    entry = HALL_DOORS.get(id(blocks))
+    halls = [h for h in entry[1] if not house((h[1] + h[3]) // 2, (h[2] + h[4]) // 2)] if entry and entry[0] is blocks else []
+    if before and any(n.endswith("_door") and not n.endswith("trapdoor") and x == before[0] and z == before[1]
+                      for (x, y, z), (n, p) in blocks.items()):
+        front = before
+    elif halls:
+        _, x0, z0, x1, z1, door = max(halls)
+        front = [(x0 + x1) // 2, z0 if door == "n" else z1, 0, -1 if door == "n" else 1]
+    else:
+        best = None
+        for (x, y, z), (n, p) in blocks.items():
+            if not n.endswith("_door") or n.endswith("trapdoor") or p.get("half") != "lower" or house(x, z):
+                continue
+            ax = (0, 1) if p.get("facing") in ("north", "south") else (1, 0)
+            for sign in (1, -1):
+                ox, oz = ax[0] * sign, ax[1] * sign
+                tx, tz = x + 2 * ox, z + 2 * oz
+                if all(any(blocks.get((x + k * ox, yy, z + k * oz), ("minecraft:air",))[0] != "minecraft:air" for yy in range(y + 2, y + 16))
+                       for k in range(2, 6)):
+                    continue  # a roof over every step out: the inside (eaves or a porch only cover the first steps)
+                d = (tx - HEART[0]) ** 2 + (tz - HEART[2]) ** 2
+                if best is None or d < best[0]:
+                    best = (d, [x, z, ox, oz])
+        front = best[1] if best else None
+    xs, zs, cells = [], [], []
+    for (x, y, z), (n, p) in blocks.items():
+        if y >= 0 and n != "minecraft:air" and not house(x, z):
+            cells.append((x, z))
+        if y < 3 or any(d in n for d in NOT_OUTLINE) or house(x, z):
+            continue
+        xs.append(x)
+        zs.append(z)
+    outline = None
+    if xs and cells:
+        o = [min(xs), min(zs), max(xs), max(zs)]
+        plot = (max(c[0] for c in cells) - min(c[0] for c in cells) + 1) * (max(c[1] for c in cells) - min(c[1] for c in cells) + 1)
+        if (o[2] - o[0] + 1) * (o[3] - o[1] + 1) >= 0.4 * plot:
+            outline = o
+    return front, outline
+
+
 def hall_basic(b, style, x0, z0, x1, z1, h, door, kind="timber", floor=None, base_h=None, chimney=None, windows_back=True):
     """A building of the village in its style, used for every workshop, shop and hall: a stone foundation, timber
     posts with fill between them (kind 'timber') or a masonry ground floor (kind 'stone'), windows in every bay with
     shutters on the door side, a door with steps, and a roof with eaves on all sides (flat with a parapet in the
     desert). With base_h the building has two storeys: the upper floor's beams lie at base_h + 1.
     The roof reaches one block past the walls on every side, nothing else does."""
+    note_hall(b, x0, z0, x1, z1, door)
     nether = kind == "nether"
     k = NETHER_KIT if nether else KIT[style]
     m = MAT[style]
@@ -2565,6 +2643,7 @@ def hall(b, style, x0, z0, x1, z1, h, door, kind="timber", floor=None, base_h=No
     in front of the door wall. Returns the height of the roof's top."""
     if kind == "nether":
         return hall_basic(b, style, x0, z0, x1, z1, h, door, kind, floor, base_h, chimney, windows_back)
+    note_hall(b, x0, z0, x1, z1, door)
     k, m, R = KIT[style], MAT[style], HALL[style]
     cx = (x0 + x1) // 2
     dz = z0 if door == "n" else z1
@@ -7065,6 +7144,22 @@ def write_layout(jobs, plots, round_jobs=()):
                       "green": greenery([j for j in jobs if track_of(j[1]) not in SHAPED_TRACKS] + list(round_jobs), "round")}
     finally:
         set_shape("square")
+    # each template's front door and outline (see front_and_outline): style -> name -> [door x, z, out x, z] / [x0, z0, x1, z1]
+    fronts, outlines = {}, {}
+    ordered = sorted(list(jobs) + list(round_jobs), key=lambda jb: (jb[0], track_of(jb[1]), MAIN_ORDER.index(jb[1]) if jb[1] in MAIN_ORDER
+                                                                     else int(jb[1].rsplit("_", 1)[1]) if jb[1].rsplit("_", 1)[-1].isdigit() else 0))
+    last = {}
+    for style, name, blocks, *_ in ordered:
+        if name.startswith(("road_", "lamp_", "wall_", "tram_", "postern_")):
+            continue
+        front, outline = front_and_outline(style, name, blocks, last.get((style, track_of(name))))
+        last[(style, track_of(name))] = front
+        if front:
+            fronts.setdefault(style, {})[name] = front
+        if outline:
+            outlines.setdefault(style, {})[name] = outline
+    j["fronts"] = {k: dict(sorted(v.items())) for k, v in sorted(fronts.items())}
+    j["outlines"] = {k: dict(sorted(v.items())) for k, v in sorted(outlines.items())}
     with open(os.path.join(OUT, "..", "layout.json"), "w") as f:
         json.dump(j, f, indent=1)
 
@@ -7176,6 +7271,9 @@ def build_jobs(styles=None):
             FOLLOW.add(id(nb))
         if id(blocks) in SEGDEF_OF:
             SEGDEF_OF[id(nb)] = SEGDEF_OF[id(blocks)]
+        hd = HALL_DOORS.get(id(blocks))
+        if hd and hd[0] is blocks:     # the halls' doors move with their building
+            HALL_DOORS[id(nb)] = (nb, [(h[0], h[1] + d[0], h[2] + d[1], h[3] + d[0], h[4] + d[1], h[5]) for h in hd[1]])
         if id(blocks) in FILL_OF:      # the storehouse's goods move with it (it moved in the 2026-11-29 layout)
             FILL_OF[id(nb)] = [(f[0] + d[0], f[1], f[2] + d[1]) + tuple(f[3:]) for f in FILL_OF[id(blocks)]]
         st = None if storage is None else (storage[0] + d[0], storage[1], storage[2] + d[1])

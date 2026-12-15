@@ -1,6 +1,5 @@
 package io.github.sotadevop.kingdomquest.kingdom;
 
-import io.github.sotadevop.kingdomquest.building.Template;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -9,27 +8,19 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
 /**
- * Things the kingdom keeps: pets from the kennel (dog, cat, parrot; tamed to the lord, they come back if they die)
- * and trophies in the trophy hall (one pedestal per milestone advancement).
+ * Things the kingdom keeps: trophies in the trophy hall (one pedestal per milestone advancement) and the dragon egg;
+ * renaming a pet (the pets themselves are in {@link Pets}).
  */
 final class Collections {
-	private record Pet(String type, String name) {
-	}
-
-	private static final List<Pet> PETS = List.of(new Pet("wolf", "Rex"), new Pet("cat", "Luna"), new Pet("parrot", "Kiwi"));
-
 	private record Trophy(int x, int y, int z, String advancement, Block block) {
 	}
 
@@ -53,57 +44,12 @@ final class Collections {
 		return io.github.sotadevop.kingdomquest.building.Layout.at(s.heart(), Rotation.values()[s.rotation()], track, bx, by + Settlements.liftAt(s, track, bx, bz), bz);
 	}
 
-	static String petKind(int kennelLevel) {
-		return kennelLevel >= 1 && kennelLevel <= PETS.size() ? PETS.get(kennelLevel - 1).type() : null;
-	}
-
-	static String defaultName(String kind) {
-		return PETS.stream().filter(p -> p.type().equals(kind)).map(Pet::name).findFirst().orElse("Buddy");
-	}
-
 	/** Gives a living pet its new name. */
 	static void rename(MinecraftServer server, Settlement s, String kind, String name) {
 		String tag = "pet|" + s.id() + "|" + kind;
 		EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace(kind));
 		for (ServerLevel level : server.getAllLevels()) {
 			level.getEntities(type, e -> tag.equals(e.getAttached(People.ROLE))).forEach(e -> e.setCustomName(Component.literal(name)));
-		}
-	}
-
-	/** Every minute: unlocked pets that are missing come home to the kennel, tamed to the lord. */
-	static void pets(MinecraftServer server, Settlement s) {
-		int unlocked = Math.min(PETS.size(), s.level(Progression.KENNEL));
-		ServerPlayer owner = server.getPlayerList().getPlayer(s.owner());
-		if (unlocked == 0 || owner == null) {
-			return;
-		}
-		ServerLevel home = server.overworld();
-		for (int i = 0; i < unlocked; i++) {
-			Pet pet = PETS.get(i);
-			String tag = "pet|" + s.id() + "|" + pet.type();
-			EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace(pet.type()));
-			boolean alive = false;
-			for (ServerLevel level : server.getAllLevels()) {
-				if (!level.getEntities(type, e -> e.isAlive() && tag.equals(e.getAttached(People.ROLE))).isEmpty()) {
-					alive = true;
-				}
-			}
-			if (alive || !home.isLoaded(s.heart())) {
-				continue;
-			}
-			if (type.create(home, EntitySpawnReason.MOB_SUMMONED) instanceof TamableAnimal animal) {
-				BlockPos spot = at(s, Progression.KENNEL, 50 + i * 2, 0, 17);
-				spot = new BlockPos(spot.getX(), home.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-						spot.getX(), spot.getZ()), spot.getZ());
-				animal.snapTo(Vec3.atBottomCenterOf(spot), 0, 0);
-				animal.tame(owner);
-				animal.setCustomName(Component.literal(s.names().getOrDefault("pet_" + pet.type(), pet.name())));
-				animal.setOrderedToSit(true); // waits at its own spot in the kennel until called
-				animal.setAttached(People.ROLE, tag);
-				animal.setPersistenceRequired();
-				home.addFreshEntity(animal);
-				home.sendParticles(ParticleTypes.HEART, spot.getX() + 0.5, spot.getY() + 1, spot.getZ() + 0.5, 5, 0.3, 0.3, 0.3, 0);
-			}
 		}
 	}
 

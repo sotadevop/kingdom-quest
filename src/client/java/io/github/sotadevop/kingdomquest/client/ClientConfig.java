@@ -23,6 +23,14 @@ public final class ClientConfig {
 		String style = "modern";
 		/** Particle preview of the plot while holding a sealed charter. */
 		boolean placementPreview = true;
+		/** The yellow dots (people) on the realm's plan. */
+		boolean peopleDots = true;
+		/** The blue dots (soldiers) on the realm's plan. */
+		boolean soldierDots = true;
+		/** The pink dots (animals) on the realm's plan. */
+		boolean animalDots = true;
+		/** The boxes of the pets that follow him, top left. */
+		boolean petHud = true;
 		/** How many blueprints were placed: the controls are shown on screen only the first few times (renamed when they changed). */
 		int blueprintHints = 0;
 	}
@@ -103,5 +111,41 @@ public final class ClientConfig {
 			values.blueprintHints++;
 			save();
 		}
+	}
+
+	public static boolean peopleDots() {
+		return values.peopleDots;
+	}
+
+	public static void setPeopleDots(boolean on) {
+		values.peopleDots = on;
+		save();
+	}
+
+	public static boolean soldierDots() {
+		return values.soldierDots;
+	}
+
+	public static void setSoldierDots(boolean on) {
+		values.soldierDots = on;
+		save();
+	}
+
+	public static boolean animalDots() {
+		return values.animalDots;
+	}
+
+	public static void setAnimalDots(boolean on) {
+		values.animalDots = on;
+		save();
+	}
+
+	public static boolean petHud() {
+		return values.petHud;
+	}
+
+	public static void setPetHud(boolean on) {
+		values.petHud = on;
+		save();
 	}
 }

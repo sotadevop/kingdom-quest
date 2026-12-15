@@ -150,6 +150,17 @@ final class Ui {
 	 * Draws a vanilla button again in the modern style, over the one vanilla just drew. The vanilla
 	 * widget stays underneath for clicks, keyboard focus and narration.
 	 */
+	/** A red label marks a button whose step can't be undone; the modern style draws the whole button red. */
+	static boolean danger(AbstractWidget button) {
+		net.minecraft.network.chat.TextColor c = button.getMessage().getStyle().getColor();
+		return c != null && c.equals(net.minecraft.network.chat.TextColor.fromLegacyFormat(net.minecraft.ChatFormatting.RED));
+	}
+
+	/** A label for a button whose step can't be undone (see {@link #danger}). */
+	static net.minecraft.network.chat.Component red(net.minecraft.network.chat.Component label) {
+		return label.copy().withStyle(net.minecraft.ChatFormatting.RED);
+	}
+
 	static void modernButton(GuiGraphicsExtractor g, Font font, AbstractWidget button, Theme t) {
 		if (!modern() || !button.visible) {
 			return;
@@ -162,6 +173,11 @@ final class Ui {
 		int fill = !button.active ? t.panelLight()
 			: button.isHoveredOrFocused() ? blend(t.inset(), t.insetLight(), 0.3f) : t.inset();
 		int text = !button.active ? t.heading() : t.insetText();
+		if (danger(button)) {
+			// a step that can't be undone (rebuild, undo my changes): red (user, 2026-12-13)
+			fill = !button.active ? 0xFF5A3A3A : button.isHoveredOrFocused() ? 0xFFB03A3A : 0xFF8E2C2C;
+			text = button.active ? 0xFFFFFFFF : 0xFFB8A0A0;
+		}
 		roundedFill(g, x, y, w, h, BOX_RADIUS, t.panelDark());
 		roundedFill(g, x + 1, y + 1, w - 2, h - 2, BOX_RADIUS - 1, fill);
 		String label = Text.fit(font, button.getMessage().getString(), w - 8);

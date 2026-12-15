@@ -64,10 +64,18 @@ jobs:
       # branches only when the buildings' sources changed. On main it always runs before the jar is published.
       - name: Do the buildings need checking?
         id: buildings
+        env:
+          BEFORE: ${{ github.event.before }}
+          PATHS: '^(tools/|src/main/resources/kingdomquest/|src/main/java/io/github/sotadevop/kingdomquest/building/)'
         run: |
           if [ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "check=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only origin/main...HEAD | grep -qE '^(tools/|src/main/resources/kingdomquest/|src/main/java/io/github/sotadevop/kingdomquest/building/)'; then
+          # on a branch only when this push changed them (the whole branch is checked again on main): a push after the
+          # buildings were checked once no longer waits 40 minutes for the same check
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && ! git diff --name-only "$BEFORE" HEAD | grep -qE "$PATHS"; then
+            echo "check=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Buildings::not checked: this push changed no building sources (always checked on main)"
+          elif git diff --name-only origin/main...HEAD | grep -qE "$PATHS"; then
             echo "check=true" >> "$GITHUB_OUTPUT"
           else
             echo "check=false" >> "$GITHUB_OUTPUT"
@@ -113,6 +121,12 @@ jobs:
       - name: Publish the jar
         run: |
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then target=ci-jar; else target=ci-jar-test; fi
+          # an older push that finishes late must not replace the jar of a newer one
+          head=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Jar::not published: $GITHUB_REF_NAME has moved on to $head"
+            exit 0
+          fi
           mkdir -p /tmp/jar
           cp $(ls build/libs/kingdomquest-*.jar | grep -v sources) /tmp/jar/
           cd /tmp/jar

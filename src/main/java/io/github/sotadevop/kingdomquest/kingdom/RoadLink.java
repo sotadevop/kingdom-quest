@@ -84,6 +84,46 @@ final class RoadLink {
 	}
 
 	/** Builds (or rebuilds at the current tier) a road from {@code from}'s gate to {@code end} and records it. */
+	/** Names key of a road's course for the realm map: x,z;x,z;... from the castle's way out to its end. */
+	static final String PATH = "roadpath|";
+
+	/**
+	 * The course of a road for the realm map, as {x, z} points: the stored one, or for a road laid before it was stored,
+	 * the legs from the way out that gives the shortest road, as the road was planned.
+	 */
+	static List<int[]> course(Settlement s, String key, BlockPos end) {
+		List<int[]> out = new ArrayList<>();
+		String stored = s.names().get(PATH + key);
+		if (stored != null && !stored.isEmpty()) {
+			for (String pt : stored.split(";")) {
+				String[] xz = pt.split(",");
+				out.add(new int[] {Integer.parseInt(xz[0]), Integer.parseInt(xz[1])});
+			}
+			return out;
+		}
+		List<BlockPos[]> route = null;
+		double shortest = Double.MAX_VALUE;
+		for (BlockPos[] exit : Settlements.exits(s)) {
+			List<BlockPos[]> legs = legs(s, exit[0], exit[1], end);
+			double len = 0;
+			for (BlockPos[] leg : legs) {
+				len += Math.sqrt(leg[0].distSqr(leg[1]));
+			}
+			if (len < shortest - 8) {
+				shortest = len;
+				route = legs;
+			}
+		}
+		if (route == null) {
+			return out;
+		}
+		out.add(new int[] {route.get(0)[0].getX(), route.get(0)[0].getZ()});
+		for (BlockPos[] leg : route) {
+			out.add(new int[] {leg[1].getX(), leg[1].getZ()});
+		}
+		return out;
+	}
+
 	static void link(MinecraftServer server, ServerPlayer player, Settlement from, String key, BlockPos end, String name) {
 		String id = from.id() + "|" + key;
 		if (JOBS.containsKey(id)) {
@@ -103,33 +143,6 @@ final class RoadLink {
 				route = legs;
 			}
 		}
-		// a road whose end lies near a road already laid branches off that one where it comes nearest (user, 2026-11-25:
-		// the roads to the mine camp and the lumber camp crossed the same water on two bridges side by side)
-		BlockPos branch = null;
-		double branchD = Double.MAX_VALUE;
-		BlockPos gate = route.get(0)[0];
-		for (String other : from.names().keySet()) {
-			if (!other.startsWith(PREFIX) || other.equals(PREFIX + key)) {
-				continue;
-			}
-			List<BlockPos> path = new ArrayList<>(Roadside.path(from, other.substring(PREFIX.length())));
-			Job queued = JOBS.get(from.id() + "|" + other.substring(PREFIX.length()));
-			if (path.isEmpty() && queued != null) {
-				path.addAll(queued.line()); // laid in the same go (the test's "max"): its planned line
-			}
-			for (BlockPos c : path) {
-				double dd = Math.sqrt(c.distSqr(end.atY(c.getY())));
-				if (dd < branchD && Math.sqrt(c.distSqr(gate.atY(c.getY()))) > 24) {
-					branchD = dd;
-					branch = c;
-				}
-			}
-		}
-		if (branch != null && branchD < 0.6 * shortest && branchD < 90) {
-			List<BlockPos[]> legs = new ArrayList<>();
-			legs.add(new BlockPos[] {branch.atY(from.heart().getY()), end});
-			route = legs;
-		}
 		BlockPos start = route.get(0)[0];
 		if (Math.sqrt(end.distSqr(start)) > MAX_LENGTH) {
 			if (player != null) {
@@ -137,22 +150,57 @@ final class RoadLink {
 			}
 			return;
 		}
-		Settlements.putState(server, from.withName(PREFIX + key, end.getX() + "," + end.getY() + "," + end.getZ()));
-		List<BlockPos> line = new ArrayList<>();
-		for (BlockPos[] leg : route) {
-			int dx = leg[1].getX() - leg[0].getX();
-			int dz = leg[1].getZ() - leg[0].getZ();
-			int n = Math.max(1, Math.max(Math.abs(dx), Math.abs(dz)));
-			for (int i = line.isEmpty() ? 0 : 1; i <= n; i++) {
-				line.add(new BlockPos(leg[0].getX() + Math.round((float) dx * i / n), from.heart().getY(), leg[0].getZ() + Math.round((float) dz * i / n)));
+		// the kingdom's road network (user, 2026-12-13): a route search that joins the roads already there and shares
+		// their bridges; the straight legs above only when it finds nothing
+		List<BlockPos> line = RoadNet.route(server.overworld(), from, end, network(from, key));
+		if (line == null || line.size() < 2) {
+			line = new ArrayList<>();
+			for (BlockPos[] leg : route) {
+				int dx = leg[1].getX() - leg[0].getX();
+				int dz = leg[1].getZ() - leg[0].getZ();
+				int n = Math.max(1, Math.max(Math.abs(dx), Math.abs(dz)));
+				for (int i = line.isEmpty() ? 0 : 1; i <= n; i++) {
+					line.add(new BlockPos(leg[0].getX() + Math.round((float) dx * i / n), from.heart().getY(), leg[0].getZ() + Math.round((float) dz * i / n)));
+				}
 			}
 		}
+		// the realm map draws the road where it runs, out of the gate and around the walls (user, 2026-12-14: the lines
+		// went straight through the castle to its heart): every 16th point of the line is kept
+		StringBuilder path = new StringBuilder();
+		for (int i = 0; i < line.size(); i += 16) {
+			path.append(path.length() == 0 ? "" : ";").append(line.get(i).getX()).append(',').append(line.get(i).getZ());
+		}
+		path.append(';').append(line.get(line.size() - 1).getX()).append(',').append(line.get(line.size() - 1).getZ());
+		Settlements.putState(server, from.withName(PREFIX + key, end.getX() + "," + end.getY() + "," + end.getZ()).withName(PATH + key, path.toString()));
 		int steps = line.size() - 1;
 		JOBS.put(id, new Job(from.owner(), from.id().toString(), key, line, new int[] {0}, tier(from), null, null));
 		ServerPlayer p = player != null ? player : server.getPlayerList().getPlayer(from.owner());
 		if (p != null) {
 			People.say(p, "Architect", "My workers will build a road to " + name + ". It's " + steps + " blocks long.");
 		}
+	}
+
+	/**
+	 * The columns of the kingdom's roads: laid ones (this road's own too, so laying it again at a better tier keeps its
+	 * way), and ones being laid now.
+	 */
+	private static Set<Long> network(Settlement from, String key) {
+		Set<Long> out = new java.util.HashSet<>(wayOutColumns(from));
+		for (String other : from.names().keySet()) {
+			if (!other.startsWith(PREFIX)) {
+				continue;
+			}
+			String k = other.substring(PREFIX.length());
+			List<BlockPos> path = new ArrayList<>(Roadside.path(from, k));
+			Job queued = JOBS.get(from.id() + "|" + k);
+			if (path.isEmpty() && queued != null) {
+				path.addAll(queued.line()); // laid in the same go: its planned line
+			}
+			for (BlockPos c : path) {
+				out.add(BlockPos.asLong(c.getX(), 0, c.getZ()));
+			}
+		}
+		return out;
 	}
 
 	/**

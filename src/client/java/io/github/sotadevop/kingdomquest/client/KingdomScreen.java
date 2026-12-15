@@ -31,8 +31,8 @@ public class KingdomScreen extends Screen {
 	private static final int CARD_H = 50;
 	private static final int CARD_GAP = 4;
 	private static final int MAX_CARDS = 4;
-	private static final int TABS_PER_ROW = 7;
-	private static final int H = HEADER + 2 * TAB_H + 10 + MAX_CARDS * (CARD_H + CARD_GAP) + 26;
+	/** Space between tab buttons. */
+	private static final int TAB_GAP = 2;
 
 	private record Tab(String key, List<String> tracks) {
 	}
@@ -61,6 +61,10 @@ public class KingdomScreen extends Screen {
 	private int tab;
 	private int left;
 	private int top;
+	/** Rows of tabs: the tabs are as wide as their names and wrap (user, 2026-12-13: every word readable). */
+	private int tabRows = 1;
+	/** Window height: grows with the rows of tabs. */
+	private int h;
 
 	public KingdomScreen(KingdomInfoPayload info) {
 		super(Component.literal(info.name()));
@@ -84,7 +88,7 @@ public class KingdomScreen extends Screen {
 
 	public static void open(KingdomInfoPayload info) {
 		if (info.admin()) {
-			Minecraft.getInstance().setScreenAndShow(new AdminScreen(info, null)); // from the steward
+			Minecraft.getInstance().setScreenAndShow(new StewardScreen(info)); // from the steward
 			return;
 		}
 		lastHeart = info.heart();
@@ -119,25 +123,39 @@ public class KingdomScreen extends Screen {
 	}
 
 	private int cardY(int i) {
-		return this.top + HEADER + 2 * TAB_H + 10 + i * (CARD_H + CARD_GAP);
+		return this.top + HEADER + this.tabRows * (TAB_H + TAB_GAP) + 8 + i * (CARD_H + CARD_GAP);
 	}
 
 	@Override
 	protected void init() {
-		this.left = (this.width - W) / 2;
-		this.top = (this.height - H) / 2;
 		this.tabButtons.clear();
 		this.buildButtons.clear();
 		List<Tab> tabs = visibleTabs();
 		this.tab = Math.min(this.tab, Math.max(0, tabs.size() - 1));
-		int tabW = (W - 16 - (TABS_PER_ROW - 1) * 2) / TABS_PER_ROW;
+		// tabs as wide as their names, wrapping into more rows (user, 2026-12-13: "Settlement" was cut to "Settlem...")
+		int[][] at = new int[tabs.size()][];
+		int x = 0;
+		int row = 0;
+		for (int i = 0; i < tabs.size(); i++) {
+			int w = this.font.width(Component.translatable(tabs.get(i).key())) + 12;
+			if (x > 0 && x + w > W - 16) {
+				x = 0;
+				row++;
+			}
+			at[i] = new int[] {x, row, w};
+			x += w + TAB_GAP;
+		}
+		this.tabRows = row + 1;
+		this.h = HEADER + this.tabRows * (TAB_H + TAB_GAP) + 8 + MAX_CARDS * (CARD_H + CARD_GAP) + 26;
+		this.left = (this.width - W) / 2;
+		this.top = (this.height - this.h) / 2;
 		for (int i = 0; i < tabs.size(); i++) {
 			int index = i;
 			Button b = Button.builder(Component.translatable(tabs.get(i).key()), btn -> {
 				this.tab = index;
 				lastTab = index;
 				this.rebuildWidgets();
-			}).bounds(this.left + 8 + (i % TABS_PER_ROW) * (tabW + 2), this.top + HEADER + (i / TABS_PER_ROW) * (TAB_H + 2), tabW, TAB_H).build();
+			}).bounds(this.left + 8 + at[i][0], this.top + HEADER + at[i][1] * (TAB_H + TAB_GAP), at[i][2], TAB_H).build();
 			b.active = i != this.tab; // the open tab is the highlighted one
 			this.tabButtons.add(this.addRenderableWidget(b));
 		}
@@ -152,7 +170,7 @@ public class KingdomScreen extends Screen {
 			build.active = o.ready() && (this.info.percent() < 0 || creative());
 			build.visible = !o.maxed() && !o.locked();
 			this.buildButtons.add(this.addRenderableWidget(build));
-			if (o.level() > 0 && !List.of("roads", "lamps", "walls", "gate", "postern", "tram", "cellar").contains(o.track())) {
+			if (o.level() > 0 && !List.of("roads", "lamps", "walls", "gate", "postern", "tram").contains(o.track())) {
 				// go to the building (user, 2026-11-25: teleport from the building menu, in survival too)
 				Button visit = Button.builder(Component.translatable("kingdomquest.realm.visit"), b -> {
 					ClientPlayNetworking.send(new io.github.sotadevop.kingdomquest.kingdom.ActionPayload(this.info.heart(), "visit|" + o.track()));
@@ -161,43 +179,23 @@ public class KingdomScreen extends Screen {
 				this.buildButtons.add(this.addRenderableWidget(visit));
 			}
 		}
-		// the administration (colour, drawbridge, repair, rebuild, undo) has its own window (user, 2026-11-26: declutter)
-		Button admin = Button.builder(Component.translatable("kingdomquest.admin.open"), b ->
-				this.minecraft.setScreenAndShow(new AdminScreen(this.info, this))).bounds(this.left + 8, this.top + H - 24, 90, 18).build();
+		// the bottom bar (user, 2026-12-13): Maintenance on the left, Done on the right. The architect builds and keeps
+		// his castle up, nothing else (user, 2026-12-14): the realm, roads and villages are the kingdom map's.
+		Button maintenance = Button.builder(Component.translatable("kingdomquest.maintenance.title"), b ->
+				this.minecraft.setScreenAndShow(new MaintenanceScreen(this.info, this))).bounds(this.left + 8, this.top + this.h - 24, 90, 18).build();
 		if (this.info.damaged() > 0) {
-			admin.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("kingdomquest.menu.repair", this.info.damaged())));
+			maintenance.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("kingdomquest.menu.repair", this.info.damaged())));
 		}
-		this.tabButtons.add(this.addRenderableWidget(admin));
-		String tabKey = tabs.isEmpty() ? "" : tabs.get(this.tab).key();
-		int fx = this.left + 102;
-		if (tabKey.equals("kingdomquest.tab.farming")) {
-			// stable breeding: a horse from the kingdom's stables (the server checks the stables and the price)
-			this.tabButtons.add(this.addRenderableWidget(action("kingdomquest.animal.buy_horse", "buy_horse", fx, 100)));
-		}
-		// the realm: map of all settlements, villages and roads, plus the register of buildings, people and animals
-		this.tabButtons.add(this.addRenderableWidget(Button.builder(Component.translatable("kingdomquest.realm.open"), b ->
-				ClientPlayNetworking.send(new io.github.sotadevop.kingdomquest.kingdom.ActionPayload(this.info.heart(), "realm")))
-				.bounds(this.left + W - 8 - 70 - 4 - 70, this.top + H - 24, 70, 18).build()));
-		// the chronicle: the kingdom's history as the chronicler wrote it
-		this.tabButtons.add(this.addRenderableWidget(Button.builder(Component.translatable("kingdomquest.chronicle.open"), b ->
-				ClientPlayNetworking.send(new io.github.sotadevop.kingdomquest.kingdom.ActionPayload(this.info.heart(), "chronicle")))
-				.bounds(this.left + W - 8 - 70 - 4 - 70 - 4 - 70, this.top + H - 24, 70, 18).build()));
+		this.tabButtons.add(this.addRenderableWidget(maintenance));
 		this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> this.onClose())
-				.bounds(this.left + W - 8 - 70, this.top + H - 24, 70, 18).build());
-	}
-
-	private Button action(String label, String action, int x, int w) {
-		return Button.builder(Component.translatable(label), b -> {
-			ClientPlayNetworking.send(new io.github.sotadevop.kingdomquest.kingdom.ActionPayload(this.info.heart(), action));
-			this.onClose();
-		}).bounds(x, this.top + H - 24, w, 18).build();
+				.bounds(this.left + W - 8 - 70, this.top + this.h - 24, 70, 18).build());
 	}
 
 	@Override
 	public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		super.extractBackground(g, mouseX, mouseY, partialTick);
 		Theme t = ClientConfig.colors();
-		Ui.panel(g, this.left, this.top, W, H, t);
+		Ui.panel(g, this.left, this.top, W, this.h, t);
 		// kingdom color swatch behind the logo
 		int c = 0xFF000000 | DyeColor.byId(this.info.color()).getTextureDiffuseColor();
 		Ui.raised(g, this.left + 8, this.top + 6, 22, 22, c, Ui.blend(c, 0xFFFFFFFF, 0.4f), Ui.blend(c, 0xFF000000, 0.4f));

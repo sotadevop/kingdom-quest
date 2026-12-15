@@ -3,6 +3,7 @@ package io.github.sotadevop.kingdomquest.kingdom;
 import io.github.sotadevop.kingdomquest.building.Layout;
 import io.github.sotadevop.kingdomquest.building.Template;
 import io.github.sotadevop.kingdomquest.npc.KingdomNpc;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,12 +39,11 @@ import net.minecraft.world.phys.Vec3;
  * <li>mounted knights (Castle): guards in iron on armoured horses riding the main street between the gate and the
  * square, two, four at the Citadel;</li>
  * <li>caravans: a pack donkey and a llama walk the goods in from the gate to the storehouse now and then;</li>
- * <li>stable breeding: the lord buys a horse at the stables; the higher the stables, the faster and higher it goes.</li>
  * </ul>
  * Animals are tagged with their settlement (role "animal|id|kind", knights "knight|id"), so they show in the realm
  * register and can be counted.
  */
-final class Animals {
+public final class Animals {
 	private static final Map<UUID, Long> CARAVAN = new HashMap<>();
 
 	private Animals() {
@@ -64,15 +64,56 @@ final class Animals {
 				dogs(level, s, owner);
 				cats(level, s, owner);
 				knights(level, s);
-				if (t % 6000 == 91) {
-					templates(level, s);
-				}
+				templates(level, s, t % 6000 == 91);
 				caravan(level, s);
 			}
 		});
 	}
 
 	// ---- helpers ----
+
+	/**
+	 * Whether a spot lies in a field: crops at the feet or farmland under them (user, 2026-12-14: animals and a soldier
+	 * walked over the wheat).
+	 */
+	public static boolean inField(net.minecraft.world.level.Level level, BlockPos feet) {
+		if (!level.isLoaded(feet)) {
+			return false;
+		}
+		net.minecraft.world.level.block.state.BlockState at = level.getBlockState(feet);
+		return at.getBlock() instanceof net.minecraft.world.level.block.CropBlock || at.getBlock() instanceof net.minecraft.world.level.block.StemBlock
+				|| at.is(net.minecraft.world.level.block.Blocks.FARMLAND)
+				|| level.getBlockState(feet.below()).is(net.minecraft.world.level.block.Blocks.FARMLAND);
+	}
+
+	/**
+	 * The buildings' animals stay with their building: one standing in a field, or more than 24 blocks from every spot
+	 * its kind was given, is put back at one of those spots (every 10 seconds while the lord is near).
+	 */
+	private static void herd(ServerLevel level, Settlement s, Map<Identifier, List<BlockPos>> spots) {
+		for (Map.Entry<Identifier, List<BlockPos>> e : spots.entrySet()) {
+			if (e.getValue().isEmpty()) {
+				continue;
+			}
+			for (Entity a : tagged(level, s, "animal|" + s.id() + "|" + e.getKey().getPath())) {
+				if (!(a instanceof Mob m) || m.isLeashed() || m.isVehicle() || m.isPassenger()) {
+					continue; // one the lord leads or rides is his business
+				}
+				double near = Double.MAX_VALUE;
+				for (BlockPos p : e.getValue()) {
+					near = Math.min(near, a.distanceToSqr(Vec3.atBottomCenterOf(p)));
+				}
+				if (near > 24 * 24 || inField(level, a.blockPosition())) {
+					BlockPos home = e.getValue().get(level.getRandom().nextInt(e.getValue().size()));
+					BlockPos p = floor(level, home, home.getY());
+					if (p != null && !inField(level, p)) {
+						m.getNavigation().stop();
+						m.snapTo(Vec3.atBottomCenterOf(p), m.getYRot(), 0);
+					}
+				}
+			}
+		}
+	}
 
 	private static BlockPos at(Settlement s, int bx, int bz) {
 		return s.heart().offset(Layout.rel(Rotation.values()[s.rotation()], bx, 0, bz));
@@ -246,43 +287,62 @@ final class Animals {
 		return f != null ? f : fallback;
 	}
 
-	/** The animals the buildings came with: whatever went missing comes back. */
-	private static void templates(ServerLevel level, Settlement s) {
+	/**
+	 * The animals the buildings came with: whatever went missing comes back. Every level the building went through
+	 * counts, not only the current one (field test 2026-12-13: Farm 3 brings no animals of its own, so the cows,
+	 * sheep and chickens of Farm 2 stopped coming back). Per kind the highest count of any level is kept, so an
+	 * upgrade that repeats an animal doesn't double it. They come back at the spots the current building gives that
+	 * kind, else at the spots of the level that brought it.
+	 */
+	private static void templates(ServerLevel level, Settlement s, boolean respawn) {
+		Map<Identifier, List<BlockPos>> all = new HashMap<>();
+		Rotation rot = Rotation.values()[s.rotation()];
 		for (String track : Progression.ORDER) {
-			Progression.Step step = Progression.current(s, track);
-			if (step == null) {
+			List<Progression.Step> steps = Progression.steps(track);
+			int lv = s.level(track);
+			if (steps == null || lv <= 0) {
 				continue;
 			}
-			String job = Settlements.template(s, step.building());
-			Template t = Template.get(job);
-			if (t == null || t.animals.isEmpty()) {
-				continue;
-			}
+			String job = Settlements.template(s, steps.get(Math.min(lv, steps.size()) - 1).building());
+			int lift = Settlements.lift(s, job);
 			Map<Identifier, Integer> want = new HashMap<>();
-			for (Template.Animal a : t.animals) {
-				want.merge(a.type(), 1, Integer::sum);
-			}
-			for (Map.Entry<Identifier, Integer> w : want.entrySet()) {
-				String role = "animal|" + s.id() + "|" + w.getKey().getPath();
-				int have = tagged(level, s, role).size();
-				if (have >= w.getValue()) {
+			Map<Identifier, List<BlockPos>> spots = new HashMap<>();
+			Map<Identifier, Integer> from = new HashMap<>();
+			for (int i = Math.min(lv, steps.size()) - 1; i >= 0; i--) { // the current level first: its spots win
+				final int level0 = i;
+				Template t = Template.get(Settlements.template(s, steps.get(i).building()));
+				if (t == null || t.animals.isEmpty()) {
 					continue;
 				}
+				Map<Identifier, Integer> here = new HashMap<>();
 				for (Template.Animal a : t.animals) {
-					if (have >= w.getValue()) {
-						break;
+					here.merge(a.type(), 1, Integer::sum);
+				}
+				for (Map.Entry<Identifier, Integer> h : here.entrySet()) {
+					want.merge(h.getKey(), h.getValue(), Math::max);
+				}
+				for (Template.Animal a : t.animals) {
+					// the newest level that has this kind gives its spots
+					if (from.computeIfAbsent(a.type(), k -> level0) == level0) {
+						spots.computeIfAbsent(a.type(), k -> new ArrayList<>()).add(s.heart().offset(t.offset(a.pos(), rot)).above(lift));
 					}
-					if (!a.type().equals(w.getKey())) {
-						continue;
-					}
-					BlockPos pos = s.heart().offset(t.offset(a.pos(), Rotation.values()[s.rotation()])).above(Settlements.lift(s, job));
+				}
+			}
+			spots.forEach((k, v) -> all.computeIfAbsent(k, x -> new ArrayList<>()).addAll(v));
+			for (Map.Entry<Identifier, Integer> w : respawn ? want.entrySet() : java.util.Set.<Map.Entry<Identifier, Integer>>of()) {
+				String role = "animal|" + s.id() + "|" + w.getKey().getPath();
+				int have = tagged(level, s, role).size();
+				List<BlockPos> at = spots.getOrDefault(w.getKey(), List.of());
+				for (int i = 0; have < w.getValue() && !at.isEmpty() && i < w.getValue() * 2; i++) {
+					BlockPos pos = at.get(i % at.size());
 					BlockPos p = floor(level, pos, pos.getY());
-					if (p != null && spawn(level, s, a.type().getPath(), role, p) != null) {
+					if (p != null && spawn(level, s, w.getKey().getPath(), role, p) != null) {
 						have++;
 					}
 				}
 			}
 		}
+		herd(level, s, all);
 	}
 
 	/** Now and then a pack donkey and a llama bring goods in from the gate to the storehouse, then go back out. */
@@ -322,55 +382,6 @@ final class Animals {
 				m.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 0.9);
 			}
 		}
-	}
-
-	/** Stable breeding: the lord buys a horse; the stables' level makes it faster, higher jumping and tougher. */
-	static void buyHorse(ServerPlayer player, Settlement s) {
-		int lvl = s.level(Progression.STABLES);
-		if (lvl <= 0) {
-			player.sendOverlayMessage(Component.translatable("kingdomquest.animal.no_stables"));
-			return;
-		}
-		int price = 8;
-		int have = 0;
-		for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-			if (player.getInventory().getItem(i).is(Items.EMERALD)) {
-				have += player.getInventory().getItem(i).getCount();
-			}
-		}
-		if (have < price) {
-			player.sendOverlayMessage(Component.translatable("kingdomquest.animal.horse_price", price));
-			return;
-		}
-		int[] b = Landmarks.bounds(s, Progression.STABLES);
-		BlockPos col = b == null ? player.blockPosition() : new BlockPos((b[0] + b[2]) / 2, 0, b[3] + 2);
-		ServerLevel level = player.level().getServer().overworld();
-		BlockPos p = floor(level, col, s.heart().getY());
-		if (p == null) {
-			p = player.blockPosition();
-		}
-		int removed = 0;
-		for (int i = 0; i < player.getInventory().getContainerSize() && removed < price; i++) {
-			ItemStack st = player.getInventory().getItem(i);
-			if (st.is(Items.EMERALD)) {
-				int take = Math.min(price - removed, st.getCount());
-				st.shrink(take);
-				removed += take;
-			}
-		}
-		double speed = Math.min(0.3375, 0.2 + 0.03 * lvl);
-		double jump = Math.min(1.0, 0.55 + 0.1 * lvl);
-		int health = 18 + 2 * lvl;
-		int[] owner = UUIDUtil.uuidToIntArray(player.getUUID());
-		String nbt = String.format(java.util.Locale.ROOT,
-				"{Tame:1b,Owner:[I;%d,%d,%d,%d],Variant:%d,Health:%d.0f,attributes:[{id:\"minecraft:movement_speed\",base:%.4f},"
-						+ "{id:\"minecraft:jump_strength\",base:%.3f},{id:\"minecraft:max_health\",base:%d.0}],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},"
-						+ "Tags:[\"kingdomquest_bred\"]}",
-				owner[0], owner[1], owner[2], owner[3], level.getRandom().nextInt(7) + 256 * level.getRandom().nextInt(5), health, speed, jump, health);
-		MinecraftServer server = player.level().getServer();
-		server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
-				"summon minecraft:horse " + p.getX() + " " + p.getY() + " " + p.getZ() + " " + nbt);
-		player.sendSystemMessage(Component.translatable("kingdomquest.animal.horse_bought", s.name()));
 	}
 
 	/** A knight's horse armour by barracks level: leather in the kingdom colour, copper, iron, diamond. */
