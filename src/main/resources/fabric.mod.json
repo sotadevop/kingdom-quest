@@ -11,6 +11,7 @@
 		"sources": "https://github.com/sotadevop/kingdomquest"
 	},
 	"license": "All-Rights-Reserved",
+	"icon": "assets/kingdomquest/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": [
