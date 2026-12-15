@@ -6336,7 +6336,7 @@ def monastery(style, level):
                 corner = x in (g0 + 2, g1 - 2) and z in (g0 + 2, g1 - 2)
                 if col or corner:
                     for y in (1, 2, 3):
-                        b.put(x0 + x, y, z0 + z, P["frame"] if "log" in P["frame"] else stone + "_wall" if stone == "stone_bricks" else "sandstone_wall",
+                        b.put(x0 + x, y, z0 + z, P["frame"] if "log" in P["frame"] else "stone_brick_wall" if stone == "stone_bricks" else "sandstone_wall",
                               **({"axis": "y"} if "log" in P["frame"] else wall_props("x_wall", True, True)))
                 b.put(x0 + x, 4, z0 + z, rslab, type="bottom", waterlogged="false")
             if not edge and (x in (g0, g1, g0 + 1, g1 - 1) or z in (g0, g1, g0 + 1, g1 - 1)) and g0 <= x <= g1 and g0 <= z <= g1:
@@ -6356,7 +6356,7 @@ def monastery(style, level):
                 b.put(x0 + x, 0, z0 + z, "water", level="0")
                 b.put(x0 + x, -1, z0 + z, stone)
             else:
-                b.put(x0 + x, 1, z0 + z, stone + "_wall" if stone == "stone_bricks" else "sandstone_wall", **wall_props("x_wall", False, False))
+                b.put(x0 + x, 1, z0 + z, "stone_brick_wall" if stone == "stone_bricks" else "sandstone_wall", **wall_props("x_wall", False, False))
                 b.put(x0 + x, 0, z0 + z, stone)
     # doors: the gate in the north range (to the street), doors from each range into the walk
     gate = c
@@ -6366,7 +6366,7 @@ def monastery(style, level):
     b.put(x0 + gate, 1, z0, f"{P['door']}_door", facing="north", half="lower", hinge="left", open="false", powered="false")
     b.put(x0 + gate, 2, z0, f"{P['door']}_door", facing="north", half="upper", hinge="left", open="false", powered="false")
     b.put(x0 + gate, 3, z0, wall(gate, 3, 0))
-    b.put(x0 + gate, 0, z0 - 1, stone + "_slab" if stone == "stone_bricks" else "cut_sandstone_slab", type="bottom", waterlogged="false")
+    b.put(x0 + gate, 0, z0 - 1, "stone_brick_slab" if stone == "stone_bricks" else "cut_sandstone_slab", type="bottom", waterlogged="false")
     for (x, z) in ((D - 1, c), (N - D, c), (c, N - D)):
         for y in (1, 2):
             b.b.pop((x0 + x, y, z0 + z), None)
