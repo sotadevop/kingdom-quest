@@ -1,13 +1,30 @@
 # KingdomQuest
 
 Fabric mod for Minecraft 26.3. Found a settlement with a Royal Charter and grow it from a tent
-to a citadel; builders put up every building in front of you. Design: `claude/kingdom-design.md`
-in the Minecraft project.
+to a citadel; builders put up every building in front of you.
+
+## Requirements
+
+- Minecraft: Java Edition 26.3
+- Fabric Loader 0.19.5 or newer and Fabric API
+
+## Install
+
+Not released yet. Every push builds a test jar on the `ci-jar` branch. Once there is a release:
+
+1. Download the jar from the [latest release](../../releases/latest).
+2. Put it into the `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api).
+
+In multiplayer, both the server and every client need it.
+
+## Playing
 
 Founding: seal the charter in its menu, then right-click the ground to place the blueprint (the gate faces you, so
 walking on the way you look leads in through the gate). It stays drawn wherever you look; right-click again to found
 the kingdom, sneak + right-click to remove the blueprint. The camps outside the walls lie one per side: quarry west,
 lumber camp east, mine camp north.
+
+## Building from source
 
 - Build: `./gradlew build` (Java 25). CI builds every push and publishes the jar to `ci-jar`.
 - `tools/buildings.py` generates every building template (JSON under `src/main/resources/kingdomquest/buildings`),
@@ -21,3 +38,7 @@ lumber camp east, mine camp north.
   simulation (can you reach every door, bed, store and room without jumping?). CI runs it on every push.
 - `tools/preview.py` renders any part of an assembled settlement (`KQ_FETCH=1` downloads the vanilla assets it needs
   from misode/mcmeta `26.3-assets` into `ref/`), `tools/render.py` is the renderer behind it.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). You may use, change and share KingdomQuest, but any distributed version, including a modified one, must be released under the GPL-3.0 with its source code.

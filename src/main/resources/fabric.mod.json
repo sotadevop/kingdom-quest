@@ -3,14 +3,17 @@
 	"id": "kingdomquest",
 	"version": "${version}",
 	"name": "KingdomQuest",
-	"description": "Found a settlement with a Royal Charter and grow it from a tent to a citadel.",
+	"description": "Found a kingdom and grow it from a tent to a citadel.",
 	"authors": [
-		"sotadevop"
+		"sota"
 	],
 	"contact": {
-		"sources": "https://github.com/sotadevop/kingdomquest"
+		"homepage": "https://github.com/sotadevop/kingdom-quest",
+		"sources": "https://github.com/sotadevop/kingdom-quest",
+		"issues": "https://github.com/sotadevop/kingdom-quest/issues"
 	},
-	"license": "All-Rights-Reserved",
+	"license": "GPL-3.0-only",
+	"icon": "assets/kingdomquest/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": [
